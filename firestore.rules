@@ -1,0 +1,38 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function hasValidGroupFundState() {
+      let data = request.resource.data;
+      return data.keys().hasAll([
+          'members',
+          'loans',
+          'transactions',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'members',
+          'loans',
+          'transactions',
+          'updatedAt'
+        ])
+        && data.members is list
+        && data.members.size() <= 500
+        && data.loans is list
+        && data.loans.size() <= 1000
+        && data.transactions is list
+        && data.transactions.size() <= 5000
+        && data.updatedAt is int;
+    }
+
+    match /cttc_funds/state {
+      allow get, list: if isAdmin();
+      allow create, update: if isAdmin() && hasValidGroupFundState();
+      allow delete: if false;
+    }
+  }
+}
