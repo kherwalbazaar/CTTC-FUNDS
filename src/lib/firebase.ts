@@ -1,11 +1,10 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import { getAnalytics, isSupported, type Analytics } from "firebase/analytics";
-import { getAuth } from "firebase/auth";
+import { getFunctions, httpsCallable } from "firebase/functions";
 import {
   doc,
   getFirestore,
   onSnapshot,
-  setDoc,
   type Firestore,
 } from "firebase/firestore";
 import type { Loan, Member, Transaction } from "@/data/members";
@@ -24,7 +23,7 @@ export const app: FirebaseApp =
   getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 export const db: Firestore = getFirestore(app);
-export const auth = getAuth(app);
+export const functions = getFunctions(app);
 
 let analyticsInstance: Analytics | null = null;
 
@@ -51,17 +50,20 @@ export interface GroupFundPersistedState {
 const GROUP_FUND_DOC = doc(db, "cttc_funds", "state");
 
 export async function saveGroupFundState(
-  state: GroupFundPersistedState
-): Promise<void> {
-  const cleanPayload = JSON.parse(
-    JSON.stringify({
-      members: state.members,
-      loans: state.loans,
-      transactions: state.transactions,
-      updatedAt: Date.now(),
-    })
-  ) as GroupFundPersistedState;
-  await setDoc(GROUP_FUND_DOC, cleanPayload);
+  state: GroupFundPersistedState,
+  pin: string,
+  expectedUpdatedAt: number | null
+): Promise<number> {
+  const save = httpsCallable<
+    {
+      state: GroupFundPersistedState;
+      pin: string;
+      expectedUpdatedAt: number | null;
+    },
+    { updatedAt: number }
+  >(functions, "saveGroupFundState");
+  const result = await save({ state, pin, expectedUpdatedAt });
+  return result.data.updatedAt;
 }
 
 export function subscribeGroupFundState(

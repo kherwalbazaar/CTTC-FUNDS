@@ -20,25 +20,26 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Firestore security
+## Firestore access
 
-The app's group fund state is stored in the `cttc_funds/state` document. The
-included [Firestore rules](./firestore.rules) restrict reads and writes to
-authenticated Firebase users with the `admin: true` custom claim. They validate
-the state document's top-level fields and prevent deletion. The application
-uses Firebase Email/Password sign-in and checks this claim before reading data.
+The app's group fund state is stored in the `cttc_funds/state` document. Reads
+are public as requested; direct Firestore client writes are denied. All
+application writes go through the callable Cloud Function, which checks the
+PIN on the server, rate-limits incorrect attempts, and uses a version check to
+avoid overwriting newer data.
 
-Deploy the rules with:
+Set a new secret PIN locally (at least 8 characters; do not put it in source
+code or send it in chat), then deploy the rules and function:
 
 ```bash
-firebase deploy --only firestore:rules --project cttc-funds
+firebase functions:secrets:set FUND_ADMIN_PIN --project cttc-funds
+firebase deploy --only functions,firestore:rules --project cttc-funds
 ```
 
-Enable Email/Password in Firebase Authentication and assign the `admin: true`
-custom claim to authorized administrators using a trusted Admin SDK environment
-before deploying these rules. The app has no bundled member, loan, or
-transaction seed data; it displays Firestore data and reports an empty or
-permission-denied state rather than silently substituting local data.
+Cloud Functions deployment may require the Firebase project to use the
+pay-as-you-go (Blaze) plan. The app has no bundled member, loan, or transaction
+seed data; it displays Firestore data and reports an empty or permission-denied
+state rather than silently substituting local data.
 
 ## Learn More
 

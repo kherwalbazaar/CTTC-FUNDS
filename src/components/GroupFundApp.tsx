@@ -1,13 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import {
-  getIdTokenResult,
-  onAuthStateChanged,
-  signInWithEmailAndPassword,
-  signOut,
-  type User,
-} from "firebase/auth";
+import { useEffect, useRef, useState } from "react";
 import {
   CYCLE_MONTHS,
   DEFAULT_ACTIVE_MONTH_INDEX,
@@ -22,7 +15,6 @@ import {
   type Transaction,
 } from "@/data/members";
 import {
-  auth,
   initFirebaseAnalytics,
   saveGroupFundState,
   subscribeGroupFundState,
@@ -40,14 +32,6 @@ import { Sidebar, type AppView } from "./Sidebar";
 import { TransactionsView } from "./TransactionsView";
 
 export function GroupFundApp() {
-  const [authStatus, setAuthStatus] = useState<
-    "checking" | "signed-out" | "authorized" | "not-admin" | "error"
-  >("checking");
-  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
-  const [authError, setAuthError] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [dataStatus, setDataStatus] = useState<
     "loading" | "ready" | "empty" | "error"
   >("loading");
@@ -55,13 +39,17 @@ export function GroupFundApp() {
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const saveInProgress = useRef(false);
+  const [pendingWriteState, setPendingWriteState] = useState<{
+    members: Member[];
+    loans: Loan[];
+    transactions: Transaction[];
+  } | null>(null);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [remoteUpdatedAt, setRemoteUpdatedAt] = useState<number | null>(null);
   const [view, setView] = useState<AppView | "member-details">("dashboard");
   const [memberReturnView, setMemberReturnView] = useState<AppView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [pendingPinView, setPendingPinView] = useState<
-    "new-payment" | "loan" | null
-  >(null);
   const [createLoanModalOpen, setCreateLoanModalOpen] = useState(false);
   const [addMemberModalOpen, setAddMemberModalOpen] = useState(false);
   const [activeMonthIndex, setActiveMonthIndex] = useState(
@@ -74,61 +62,21 @@ export function GroupFundApp() {
   const [loans, setLoans] = useState<Loan[]>([]);
 
   useEffect(() => {
-    let isMounted = true;
     void initFirebaseAnalytics();
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      async (user) => {
-        if (!isMounted) return;
-        setFirebaseUser(user);
-        setAuthError("");
-        if (!user) {
-          setAuthStatus("signed-out");
-          return;
-        }
-
-        setAuthStatus("checking");
-        try {
-          const token = await getIdTokenResult(user, true);
-          if (!isMounted) return;
-          const isAdmin = token.claims.admin === true;
-          if (isAdmin) setDataStatus("loading");
-          setAuthStatus(isAdmin ? "authorized" : "not-admin");
-        } catch (error) {
-          if (!isMounted) return;
-          setAuthError(
-            error instanceof Error ? error.message : "Could not verify access."
-          );
-          setAuthStatus("error");
-        }
-      },
-      (error) => {
-        if (!isMounted) return;
-        setAuthError(error.message);
-        setAuthStatus("error");
-      }
-    );
-
-    return () => {
-      isMounted = false;
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (authStatus !== "authorized") return;
-    const unsubscribe = subscribeGroupFundState(
+    return subscribeGroupFundState(
       (remote) => {
         if (!remote) {
           setMembers([]);
           setLoans([]);
           setTransactions([]);
+          setRemoteUpdatedAt(null);
           setDataStatus("empty");
           return;
         }
         setMembers(remote.members);
         setLoans(remote.loans);
         setTransactions(remote.transactions);
+        setRemoteUpdatedAt(remote.updatedAt ?? null);
         setDataError("");
         setDataStatus("ready");
       },
@@ -137,73 +85,50 @@ export function GroupFundApp() {
         setDataStatus("error");
       }
     );
-    return unsubscribe;
-  }, [authStatus]);
+  }, []);
 
-  const persistGroupFundState = async (state: {
+  const persistGroupFundState = (state: {
     members: Member[];
     loans: Loan[];
     transactions: Transaction[];
   }) => {
-    if (saveInProgress.current) return;
+    if (saveInProgress.current || showPinModal) return;
+    setPendingWriteState(state);
+    setShowPinModal(true);
+    setSaveError("");
+  };
+
+  const handlePinSuccess = async (pin: string) => {
+    if (!pendingWriteState || saveInProgress.current) return;
     saveInProgress.current = true;
     setIsSaving(true);
     setSaveError("");
     try {
-      await saveGroupFundState(state);
-    } catch (error) {
-      setSaveError(
-        error instanceof Error
-          ? `Firestore save failed: ${error.message}`
-          : "Firestore save failed. Please retry."
+      const newVersion = await saveGroupFundState(
+        pendingWriteState,
+        pin,
+        remoteUpdatedAt
       );
+      setRemoteUpdatedAt(newVersion);
+      setPendingWriteState(null);
+      setShowPinModal(false);
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Firestore save failed. Please retry.";
+      setSaveError(message);
+      throw error;
     } finally {
       saveInProgress.current = false;
       setIsSaving(false);
     }
   };
 
-  const handleSignIn = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    setIsAuthenticating(true);
-    setAuthError("");
-    try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
-      setPassword("");
-    } catch (error) {
-      setAuthError(
-        error instanceof Error ? error.message : "Firebase sign-in failed."
-      );
-    } finally {
-      setIsAuthenticating(false);
-    }
-  };
-
-  const handleRefreshAdminClaim = async () => {
-    if (!firebaseUser) return;
-    setAuthError("");
-    try {
-      const token = await getIdTokenResult(firebaseUser, true);
-      const isAdmin = token.claims.admin === true;
-      if (isAdmin) setDataStatus("loading");
-      setAuthStatus(isAdmin ? "authorized" : "not-admin");
-    } catch (error) {
-      setAuthError(
-        error instanceof Error ? error.message : "Could not verify access."
-      );
-      setAuthStatus("error");
-    }
-  };
-
-  const handleSignOut = async () => {
-    setAuthError("");
-    try {
-      await signOut(auth);
-    } catch (error) {
-      setAuthError(
-        error instanceof Error ? error.message : "Firebase sign-out failed."
-      );
-    }
+  const handleClosePinModal = () => {
+    if (saveInProgress.current) return;
+    setPendingWriteState(null);
+    setShowPinModal(false);
   };
 
   const navigateTo = (nextView: AppView) => {
@@ -211,20 +136,8 @@ export function GroupFundApp() {
     setAddMemberModalOpen(false);
     if (nextView === "new-payment" || nextView === "loan") {
       setSidebarOpen(false);
-      setPendingPinView(nextView);
-      return;
     }
     setView(nextView);
-    window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const handlePinSuccess = () => {
-    if (!pendingPinView) return;
-    const targetView = pendingPinView;
-    setPendingPinView(null);
-    setCreateLoanModalOpen(false);
-    setAddMemberModalOpen(false);
-    setView(targetView);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -683,114 +596,6 @@ export function GroupFundApp() {
                   }
                 : null;
 
-  if (authStatus === "checking") {
-    return (
-      <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
-        <p className="rounded-2xl bg-white border border-blue-200 px-5 py-4 text-sm font-bold text-[#0a2c7a] shadow-sm">
-          Checking Firebase access…
-        </p>
-      </main>
-    );
-  }
-
-  if (authStatus === "signed-out") {
-    return (
-      <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
-        <form
-          onSubmit={handleSignIn}
-          className="w-full max-w-md rounded-3xl bg-white border border-blue-200 shadow-xl overflow-hidden"
-        >
-          <div className="bg-gradient-to-r from-[#1e73f0] to-[#0846b8] text-white px-6 py-5">
-            <h1 className="text-xl font-black italic">Our Group — Group Fund</h1>
-            <p className="mt-1 text-xs font-medium text-blue-100">
-              Sign in to load live fund data from Firestore.
-            </p>
-          </div>
-          <div className="p-6 space-y-4">
-            <div>
-              <label htmlFor="firebase-email" className="block text-xs font-bold text-[#0c3582] mb-1.5">
-                Admin email
-              </label>
-              <input
-                id="firebase-email"
-                type="email"
-                autoComplete="username"
-                required
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-400"
-              />
-            </div>
-            <div>
-              <label htmlFor="firebase-password" className="block text-xs font-bold text-[#0c3582] mb-1.5">
-                Password
-              </label>
-              <input
-                id="firebase-password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-400"
-              />
-            </div>
-            {authError && (
-              <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
-                {authError}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={isAuthenticating}
-              className="w-full rounded-xl bg-gradient-to-b from-[#1e73f0] to-[#0846b8] px-4 py-2.5 text-sm font-extrabold text-white disabled:opacity-50"
-            >
-              {isAuthenticating ? "Signing in…" : "Sign in"}
-            </button>
-          </div>
-        </form>
-      </main>
-    );
-  }
-
-  if (authStatus === "not-admin" || authStatus === "error") {
-    return (
-      <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
-        <section className="w-full max-w-lg rounded-3xl bg-white border border-blue-200 p-6 shadow-xl space-y-4">
-          <h1 className="text-lg font-black text-[#0a2c7a]">
-            Firebase admin access required
-          </h1>
-          <p className="text-sm text-slate-600">
-            Fund records are private. This account needs the Firebase custom
-            claim <code className="font-bold">admin: true</code> to read or
-            change the Firestore state.
-          </p>
-          {authError && (
-            <p role="alert" className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
-              {authError}
-            </p>
-          )}
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => void handleRefreshAdminClaim()}
-              className="rounded-xl bg-[#1e73f0] px-4 py-2 text-xs font-bold text-white"
-            >
-              Refresh access
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
-            >
-              Sign out
-            </button>
-          </div>
-        </section>
-      </main>
-    );
-  }
-
   if (dataStatus === "loading") {
     return (
       <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
@@ -811,10 +616,10 @@ export function GroupFundApp() {
           <p role="alert" className="text-sm text-red-700">{dataError}</p>
           <button
             type="button"
-            onClick={() => void handleSignOut()}
+            onClick={() => window.location.reload()}
             className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
           >
-            Sign out
+            Retry
           </button>
         </section>
       </main>
@@ -922,14 +727,6 @@ export function GroupFundApp() {
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="rounded-lg border border-white/30 px-2 py-1.5 text-[10px] sm:text-xs font-bold text-white hover:bg-white/10"
-          >
-            Sign out
-          </button>
 
           {!subHeader && (
             <button
@@ -1080,15 +877,11 @@ export function GroupFundApp() {
         </div>
       </div>
 
-      {pendingPinView && (
+      {showPinModal && (
         <NewPaymentPasswordModal
-          title={
-            pendingPinView === "loan"
-              ? "Loan Management Access"
-              : "New Payment Access"
-          }
+          title="Authorize Firestore Write"
           onSuccess={handlePinSuccess}
-          onClose={() => setPendingPinView(null)}
+          onClose={handleClosePinModal}
         />
       )}
     </div>

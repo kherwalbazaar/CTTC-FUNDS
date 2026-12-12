@@ -4,18 +4,19 @@ import { useEffect, useState, type FormEvent } from "react";
 
 interface NewPaymentPasswordModalProps {
   title?: string;
-  onSuccess: () => void;
+  onSuccess: (pin: string) => Promise<void>;
   onClose: () => void;
 }
 
 export function NewPaymentPasswordModal({
-  title = "New Payment Access",
+  title = "Confirm Firestore Write",
   onSuccess,
   onClose,
 }: NewPaymentPasswordModalProps) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -25,13 +26,21 @@ export function NewPaymentPasswordModal({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [onClose]);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (password.trim() === "123456") {
-      onSuccess();
-      return;
+    setIsSubmitting(true);
+    setError("");
+    try {
+      await onSuccess(password);
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "The PIN could not be verified. Please try again."
+      );
+    } finally {
+      setIsSubmitting(false);
     }
-    setError("Incorrect PIN. Please try again.");
   };
 
   return (
@@ -74,7 +83,7 @@ export function NewPaymentPasswordModal({
                 {title}
               </h2>
               <p className="text-[11px] font-light text-blue-100 truncate">
-                Enter PIN to continue
+                PIN is verified securely before writing
               </p>
             </div>
           </div>
@@ -104,14 +113,15 @@ export function NewPaymentPasswordModal({
               htmlFor="payment-access-password"
               className="block text-xs font-normal text-[#0c3582] mb-1.5"
             >
-              PIN
+              Write PIN
             </label>
             <div className="relative">
               <input
                 id="payment-access-password"
                 type={showPassword ? "text" : "password"}
-                inputMode="numeric"
                 autoFocus
+                minLength={8}
+                required
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
@@ -172,10 +182,10 @@ export function NewPaymentPasswordModal({
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-normal shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-normal shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span>Next</span>
-              <span>&rarr;</span>
+              <span>{isSubmitting ? "Saving…" : "Authorize & Save"}</span>
             </button>
           </div>
         </form>
