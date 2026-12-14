@@ -47,7 +47,7 @@ export function LoanRowList({
   onUpdateLoan,
   onDeleteLoan,
 }: LoanRowListProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [editPrincipal, setEditPrincipal] = useState("");
   const [editMethod, setEditMethod] = useState<PaymentMethod>("Bank Transfer");
@@ -95,11 +95,11 @@ export function LoanRowList({
 
   return (
     <>
-      <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-12 items-center px-3 sm:px-5 py-2.5 text-[11px] sm:text-xs font-bold tracking-wide">
-        <div className="col-span-5 text-left">Name</div>
-        <div className="col-span-2 text-center">Loan Month</div>
-        <div className="col-span-3 text-right">Loan Amount</div>
-        <div className="col-span-2 text-right">Monthly Due</div>
+      <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-4 gap-1.5 sm:gap-2 items-center px-3 sm:px-5 py-2.5 text-[10.5px] sm:text-xs font-bold tracking-wide">
+        <div className="min-w-0 text-left truncate">Name</div>
+        <div className="min-w-0 text-center truncate">Loan Month</div>
+        <div className="min-w-0 text-right truncate">Loan Amount</div>
+        <div className="min-w-0 text-right truncate">Monthly Due</div>
       </div>
 
       <div className="divide-y divide-slate-200/90">
@@ -126,85 +126,84 @@ export function LoanRowList({
           return (
             <div
               key={loan.id}
-              className="grid grid-cols-12 items-center px-3 sm:px-5 py-3 text-xs sm:text-sm odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/70 transition-colors gap-y-2"
+              className="grid grid-cols-4 gap-1.5 sm:gap-2 items-center px-3 sm:px-5 py-3 text-xs sm:text-sm odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/70 transition-colors gap-y-2"
             >
-              <div className="col-span-5 font-medium text-slate-800 truncate pr-2">
+              <div
+                className="min-w-0 font-medium text-slate-800 truncate text-left"
+                title={loan.memberName}
+              >
                 {loan.memberName}
               </div>
-              <div className="col-span-2 text-center text-[11px] sm:text-xs font-medium text-slate-600 whitespace-nowrap">
+              <div className="min-w-0 text-center text-[11px] sm:text-xs font-medium text-slate-600 whitespace-nowrap truncate">
                 {loan.issueMonth}
               </div>
-              <div className="col-span-3 text-right font-extrabold text-[#0a2c7a] tabular-nums whitespace-nowrap">
+              <div className="min-w-0 text-right font-extrabold text-red-500 tabular-nums whitespace-nowrap">
                 {formatINR(loan.principal)}
               </div>
-              <div className="col-span-2 text-right font-extrabold text-[#6d28d9] tabular-nums whitespace-nowrap">
+              <div className="min-w-0 text-right font-extrabold text-[#6d28d9] tabular-nums whitespace-nowrap">
                 {monthlyBilling ? formatINR(monthlyBilling.totalPayable) : "—"}
               </div>
-              <div className="col-span-12 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                <span className="text-[10px] sm:text-xs text-slate-500">
-                  {loan.status === "Active"
-                    ? `1% interest starts ${loan.interestStartMonth}`
-                    : `Settled ${loan.settledMonth ?? ""}`}
-                </span>
-                <div className="flex flex-wrap gap-1.5 sm:gap-2">
-                  {loan.status === "Active" && (
-                    <>
+              {isAdmin &&
+                (loan.status === "Active" || onUpdateLoan || onDeleteLoan) && (
+                  <div className="col-span-4 flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 border-t border-slate-100 pt-2">
+                    {loan.status === "Active" && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={!canRecordPayment || !onRecordLoanMonthlyPayment}
+                          onClick={() =>
+                            requireAdmin(() =>
+                              onRecordLoanMonthlyPayment?.({
+                                loanId: loan.id,
+                                monthIndex: activeMonthIndex,
+                                method: loan.method,
+                              })
+                            )
+                          }
+                          className="rounded-full bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[10px] sm:text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        >
+                          {alreadyPaidThisMonth
+                            ? "Payment Recorded"
+                            : "Record Monthly Payment"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!canSettleLoan || !onSettleLoan}
+                          onClick={() =>
+                            requireAdmin(() =>
+                              onSettleLoan?.({
+                                loanId: loan.id,
+                                monthIndex: activeMonthIndex,
+                                method: loan.method,
+                              })
+                            )
+                          }
+                          className="rounded-full bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-[10px] sm:text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        >
+                          Settle Loan
+                        </button>
+                      </>
+                    )}
+                    {onUpdateLoan && (
                       <button
                         type="button"
-                        disabled={!canRecordPayment || !onRecordLoanMonthlyPayment}
-                        onClick={() =>
-                          requireAdmin(() =>
-                            onRecordLoanMonthlyPayment?.({
-                              loanId: loan.id,
-                              monthIndex: activeMonthIndex,
-                              method: loan.method,
-                            })
-                          )
-                        }
-                        className="rounded-full bg-emerald-600 hover:bg-emerald-700 px-3 py-1.5 text-[10px] sm:text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        onClick={() => openEditLoan(loan)}
+                        className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[10px] sm:text-xs font-bold text-[#0c3582] cursor-pointer"
                       >
-                        {alreadyPaidThisMonth
-                          ? "Payment Recorded"
-                          : "Record Monthly Payment"}
+                        Edit
                       </button>
+                    )}
+                    {onDeleteLoan && (
                       <button
                         type="button"
-                        disabled={!canSettleLoan || !onSettleLoan}
-                        onClick={() =>
-                          requireAdmin(() =>
-                            onSettleLoan?.({
-                              loanId: loan.id,
-                              monthIndex: activeMonthIndex,
-                              method: loan.method,
-                            })
-                          )
-                        }
-                        className="rounded-full bg-amber-500 hover:bg-amber-600 px-3 py-1.5 text-[10px] sm:text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-40 cursor-pointer"
+                        onClick={() => requireAdmin(() => setDeletingLoan(loan))}
+                        className="rounded-full border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-[10px] sm:text-xs font-bold text-red-700 cursor-pointer"
                       >
-                        Settle Loan
+                        Delete
                       </button>
-                    </>
-                  )}
-                  {onUpdateLoan && (
-                    <button
-                      type="button"
-                      onClick={() => openEditLoan(loan)}
-                      className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[10px] sm:text-xs font-bold text-[#0c3582] cursor-pointer"
-                    >
-                      Edit
-                    </button>
-                  )}
-                  {onDeleteLoan && (
-                    <button
-                      type="button"
-                      onClick={() => requireAdmin(() => setDeletingLoan(loan))}
-                      className="rounded-full border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-[10px] sm:text-xs font-bold text-red-700 cursor-pointer"
-                    >
-                      Delete
-                    </button>
-                  )}
-                </div>
-              </div>
+                    )}
+                  </div>
+                )}
             </div>
           );
         })}

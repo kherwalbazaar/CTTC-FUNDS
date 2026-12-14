@@ -93,6 +93,8 @@ export function DesktopDashboardView({
   const summary = buildLoanDistributionSummary(transactions, loans);
   const monthlySeries = buildMonthlyCollectionSeries(members, transactions);
   const recentTransactions = transactions.slice(0, 6);
+  const remainingBalance =
+    summary.totalFundCollection - summary.totalLoansIssuedPrincipal;
 
   return (
     <div className="p-5 lg:p-6 space-y-6 max-w-[1600px] mx-auto">
@@ -173,7 +175,7 @@ export function DesktopDashboardView({
 
           <DesktopKpiCard
             title="Balance"
-            value={formatINR(summary.availableCashBalance)}
+            value={formatINR(remainingBalance)}
             cardClass="bg-[#f3e8ff] border-purple-300/80"
             headerClass="from-[#8b5cf6] to-[#6d28d9]"
             waveClass="text-[#f3e8ff]"

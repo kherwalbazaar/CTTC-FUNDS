@@ -41,7 +41,7 @@ export function DesktopFundCollectionView({
   onAddPayment,
   onDeleteTransaction,
 }: DesktopFundCollectionViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [memberId, setMemberId] = useState<number>(sortedMembers[0]?.id ?? 0);
   const [monthIndex, setMonthIndex] = useState<number>(activeMonthIndex);
@@ -200,20 +200,24 @@ export function DesktopFundCollectionView({
       align: "center",
       render: (t) => <span className="text-slate-600">{t.method}</span>,
     },
-    {
-      key: "actions",
-      header: "Action",
-      align: "right",
-      render: (t) => (
-        <button
-          type="button"
-          onClick={() => requireAdmin(() => onDeleteTransaction(t.id))}
-          className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
-        >
-          Delete
-        </button>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            header: "Action",
+            align: "right" as const,
+            render: (t: Transaction) => (
+              <button
+                type="button"
+                onClick={() => requireAdmin(() => onDeleteTransaction(t.id))}
+                className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
+              >
+                Delete
+              </button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (

@@ -12,6 +12,7 @@ import {
   type MemberContributionRow,
 } from "@/lib/analytics";
 import { usePermissions } from "@/lib/permissions";
+import { FundLoanSummaryStrip } from "@/components/FundLoanSummaryStrip";
 import { DesktopTable, type DesktopTableColumn } from "./DesktopTable";
 
 interface DesktopMembersViewProps {
@@ -52,7 +53,7 @@ export function DesktopMembersView({
   onDeleteMember,
   onSelectMember,
 }: DesktopMembersViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
   const [tierFilter, setTierFilter] = useState<"all" | "high" | "with-loan">(
     "all"
@@ -253,29 +254,33 @@ export function DesktopMembersView({
           >
             View
           </button>
-          <button
-            type="button"
-            onClick={() =>
-              requireAdmin(() => {
-                setEditingMember(row.member);
-                setEditName(row.member.name);
-                setEditShare(String(row.member.amount));
-                setEditNote(row.member.note);
-                setEditStatus(row.member.status);
-                setEditError("");
-              })
-            }
-            className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => requireAdmin(() => setDeletingMember(row.member))}
-            className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
-          >
-            Delete
-          </button>
+          {isAdmin && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  requireAdmin(() => {
+                    setEditingMember(row.member);
+                    setEditName(row.member.name);
+                    setEditShare(String(row.member.amount));
+                    setEditNote(row.member.note);
+                    setEditStatus(row.member.status);
+                    setEditError("");
+                  })
+                }
+                className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => requireAdmin(() => setDeletingMember(row.member))}
+                className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
+              >
+                Delete
+              </button>
+            </>
+          )}
         </div>
       ),
     },
@@ -283,6 +288,8 @@ export function DesktopMembersView({
 
   return (
     <div className="p-5 lg:p-6 space-y-5 max-w-[1600px] mx-auto">
+      <FundLoanSummaryStrip transactions={transactions} loans={loans} />
+
       {/* Top Summary Strip */}
       <div className="grid grid-cols-3 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">

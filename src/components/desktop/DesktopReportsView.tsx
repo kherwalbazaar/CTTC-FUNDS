@@ -20,6 +20,7 @@ import {
   LoanDistributionCard,
   MonthlyCollectionChart,
 } from "./DesktopCharts";
+import { FundLoanSummaryStrip } from "@/components/FundLoanSummaryStrip";
 import { DesktopTable, type DesktopTableColumn } from "./DesktopTable";
 
 interface DesktopReportsViewProps {
@@ -198,6 +199,8 @@ export function DesktopReportsView({
 
   return (
     <div className="p-5 lg:p-6 space-y-6 max-w-[1600px] mx-auto">
+      <FundLoanSummaryStrip transactions={transactions} loans={loans} />
+
       {/* Top 4 KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">

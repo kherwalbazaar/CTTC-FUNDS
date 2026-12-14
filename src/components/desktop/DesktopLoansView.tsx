@@ -49,10 +49,10 @@ export function DesktopLoansView({
   onUpdateLoan,
   onDeleteLoan,
 }: DesktopLoansViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const metrics = computeFundMetrics(transactions, loans);
   const [statusFilter, setStatusFilter] = useState<"Active" | "Settled" | "All">(
-    "Active"
+    "All"
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
@@ -77,6 +77,10 @@ export function DesktopLoansView({
 
   const activeCount = loans.filter((l) => l.status === "Active").length;
   const settledCount = loans.filter((l) => l.status === "Settled").length;
+  const totalLoanAmount = loans.reduce((sum, l) => sum + l.principal, 0);
+  const totalBorrowersCount = new Set(loans.map((l) => l.memberId)).size;
+  const availableCash =
+    metrics.totalCollectedShares + metrics.totalInterestEarned - totalLoanAmount;
 
   const handleEditSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -143,7 +147,7 @@ export function DesktopLoansView({
       align: "right",
       sortValue: (l) => l.principal,
       render: (l) => (
-        <span className="font-bold text-slate-900 tabular-nums">
+        <span className="font-bold text-red-500 tabular-nums">
           {formatINR(l.principal)}
         </span>
       ),
@@ -191,88 +195,96 @@ export function DesktopLoansView({
           </span>
         ),
     },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      render: (l) => {
-        const alreadyPaid = transactions.some(
-          (t) =>
-            t.kind === "share" &&
-            t.memberId === l.memberId &&
-            t.monthIndex === activeMonthIndex
-        );
-        const canRecord =
-          l.status === "Active" &&
-          activeMonthIndex > l.issueMonthIndex &&
-          !alreadyPaid;
-        const canSettle =
-          l.status === "Active" && activeMonthIndex >= l.issueMonthIndex;
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            header: "Actions",
+            align: "right" as const,
+            render: (l: Loan) => {
+              const alreadyPaid = transactions.some(
+                (t) =>
+                  t.kind === "share" &&
+                  t.memberId === l.memberId &&
+                  t.monthIndex === activeMonthIndex
+              );
+              const canRecord =
+                l.status === "Active" &&
+                activeMonthIndex > l.issueMonthIndex &&
+                !alreadyPaid;
+              const canSettle =
+                l.status === "Active" && activeMonthIndex >= l.issueMonthIndex;
 
-        return (
-          <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
-            {l.status === "Active" && (
-              <>
-                <button
-                  type="button"
-                  disabled={!canRecord}
-                  onClick={() =>
-                    requireAdmin(() =>
-                      onRecordLoanMonthlyPayment({
-                        loanId: l.id,
-                        monthIndex: activeMonthIndex,
-                        method: l.method,
-                      })
-                    )
-                  }
-                  className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-                >
-                  {alreadyPaid ? "Recorded" : "Record Payment"}
-                </button>
-                <button
-                  type="button"
-                  disabled={!canSettle}
-                  onClick={() =>
-                    requireAdmin(() =>
-                      onSettleLoan({
-                        loanId: l.id,
-                        monthIndex: activeMonthIndex,
-                        method: l.method,
-                      })
-                    )
-                  }
-                  className="rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-                >
-                  Settle
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                requireAdmin(() => {
-                  setEditingLoan(l);
-                  setEditPrincipal(String(l.principal));
-                  setEditMethod(l.method);
-                  setEditNote(l.note);
-                  setEditError("");
-                })
-              }
-              className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-medium text-blue-700 cursor-pointer"
-            >
-              Edit
-            </button>
-            <button
-              type="button"
-              onClick={() => requireAdmin(() => setDeletingLoan(l))}
-              className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-[11px] font-medium text-red-700 cursor-pointer"
-            >
-              Delete
-            </button>
-          </div>
-        );
-      },
-    },
+              return (
+                <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                  {l.status === "Active" && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={!canRecord}
+                        onClick={() =>
+                          requireAdmin(() =>
+                            onRecordLoanMonthlyPayment({
+                              loanId: l.id,
+                              monthIndex: activeMonthIndex,
+                              method: l.method,
+                            })
+                          )
+                        }
+                        className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                      >
+                        {alreadyPaid ? "Recorded" : "Record Payment"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canSettle}
+                        onClick={() =>
+                          requireAdmin(() =>
+                            onSettleLoan({
+                              loanId: l.id,
+                              monthIndex: activeMonthIndex,
+                              method: l.method,
+                            })
+                          )
+                        }
+                        className="rounded-md bg-blue-600 hover:bg-blue-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                      >
+                        Settle
+                      </button>
+                    </>
+                  )}
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requireAdmin(() => {
+                            setEditingLoan(l);
+                            setEditPrincipal(String(l.principal));
+                            setEditMethod(l.method);
+                            setEditNote(l.note);
+                            setEditError("");
+                          })
+                        }
+                        className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-[11px] font-medium text-blue-700 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => requireAdmin(() => setDeletingLoan(l))}
+                        className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-[11px] font-medium text-red-700 cursor-pointer"
+                      >
+                        Delete
+                      </button>
+                    </>
+                  )}
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -283,15 +295,19 @@ export function DesktopLoansView({
             Available Lendable Cash
           </div>
           <div className="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">
-            {formatINR(metrics.availableCashBalance)}
+            {formatINR(availableCash)}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500">
-            Outstanding Active Loans
+            Total Loans
           </div>
           <div className="text-2xl font-bold text-blue-700 mt-1 tabular-nums">
-            {formatINR(metrics.activeUnpaidLoansTotal)}
+            {formatINR(totalLoanAmount)}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
+            {totalBorrowersCount}{" "}
+            {totalBorrowersCount === 1 ? "Borrower" : "Borrowers"}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
@@ -317,9 +333,9 @@ export function DesktopLoansView({
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
             {(
               [
-                { id: "Active", label: `Active (${activeCount})` },
-                { id: "Settled", label: `Settled (${settledCount})` },
                 { id: "All", label: `All (${loans.length})` },
+                { id: "Settled", label: `Settled (${settledCount})` },
+                { id: "Active", label: `Active (${activeCount})` },
               ] as const
             ).map((opt) => (
               <button

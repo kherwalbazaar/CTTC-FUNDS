@@ -3,13 +3,16 @@
 import { useState, type FormEvent } from "react";
 import {
   formatINR,
+  type Loan,
   type PaymentMethod,
   type Transaction,
 } from "@/data/members";
 import { usePermissions } from "@/lib/permissions";
+import { FundLoanSummaryStrip } from "./FundLoanSummaryStrip";
 
 interface TransactionsViewProps {
   transactions: Transaction[];
+  loans?: Loan[];
   onNewPayment: () => void;
   onUpdateTransaction?: (payload: {
     id: string;
@@ -26,11 +29,12 @@ interface TransactionsViewProps {
 
 export function TransactionsView({
   transactions,
+  loans = [],
   onNewPayment,
   onUpdateTransaction,
   onDeleteTransaction,
 }: TransactionsViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const [query, setQuery] = useState("");
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
   const [editShare, setEditShare] = useState("0");
@@ -98,6 +102,8 @@ export function TransactionsView({
   return (
     <div className="w-full bg-[#eef5ff]">
       <main className="max-w-5xl mx-auto p-3 sm:p-5 space-y-3.5">
+        <FundLoanSummaryStrip transactions={transactions} loans={loans} />
+
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="relative flex-1 min-w-[220px]">
             <svg
@@ -129,12 +135,12 @@ export function TransactionsView({
         </div>
 
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">
-          <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-[96px_1fr_76px_80px_74px] sm:grid-cols-[130px_1fr_110px_110px_96px] items-center px-3 sm:px-4 py-2.5 text-[10.5px] sm:text-xs font-extrabold">
-            <div>TXN ID</div>
-            <div>Member &amp; Month</div>
-            <div className="text-center">Mode</div>
-            <div className="text-right pr-2">Amount</div>
-            <div className="text-center">Status</div>
+          <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2.5 text-[10.5px] sm:text-xs font-extrabold">
+            <div className="min-w-0 text-left truncate">Member</div>
+            <div className="min-w-0 text-center truncate">TXN ID</div>
+            <div className="min-w-0 text-center truncate">Mode</div>
+            <div className="min-w-0 text-right truncate">Amount</div>
+            <div className="min-w-0 text-center truncate">Status</div>
           </div>
 
           <div className="divide-y divide-slate-200/90">
@@ -146,27 +152,28 @@ export function TransactionsView({
               filtered.map((t) => (
                 <div
                   key={t.id}
-                  className="px-3 sm:px-4 py-2 text-[11px] sm:text-xs odd:bg-white even:bg-[#f4f8ff] space-y-1.5"
+                  className="px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs odd:bg-white even:bg-[#f4f8ff] space-y-1.5"
                 >
-                  <div className="grid grid-cols-[96px_1fr_76px_80px_74px] sm:grid-cols-[130px_1fr_110px_110px_96px] items-center">
-                    <div className="font-bold text-[#0a2c7a] truncate tabular-nums">
-                      {t.id}
-                    </div>
-                    <div className="min-w-0 pr-2">
-                      <div className="font-bold text-slate-900 truncate">
+                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 items-center">
+                    <div className="min-w-0 text-left">
+                      <div
+                        className="font-bold text-slate-900 truncate"
+                        title={t.memberName}
+                      >
                         {t.memberName}
                       </div>
-                      <div className="text-[10px] font-medium text-slate-500 truncate">
-                        {t.month} &bull; {t.date}
-                        {t.interestAmount > 0 &&
-                          ` • incl. ${formatINR(t.interestAmount)} int`}
-                      </div>
                     </div>
-                    <div className="text-center font-semibold text-slate-700">
+                    <div
+                      className="min-w-0 text-center text-[10px] sm:text-xs font-bold text-[#0a2c7a] truncate tabular-nums"
+                      title={t.id}
+                    >
+                      {t.id}
+                    </div>
+                    <div className="min-w-0 text-center text-[10px] sm:text-xs font-semibold text-slate-700 truncate">
                       {t.method}
                     </div>
                     <div
-                      className={`text-right pr-2 font-black tabular-nums ${
+                      className={`min-w-0 text-right font-black tabular-nums whitespace-nowrap ${
                         t.kind === "loan_issue"
                           ? "text-[#b45309]"
                           : "text-[#127a2a]"
@@ -175,9 +182,9 @@ export function TransactionsView({
                       {t.kind === "loan_issue" ? "-" : ""}
                       {formatINR(t.amount)}
                     </div>
-                    <div className="flex justify-center">
+                    <div className="min-w-0 flex justify-center">
                       <span
-                        className={`inline-flex items-center gap-1 border text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        className={`inline-flex items-center gap-0.5 sm:gap-1 border text-[9.5px] sm:text-[10px] font-bold px-1.5 sm:px-2 py-0.5 rounded-full whitespace-nowrap ${
                           t.status === "Disbursed"
                             ? "bg-amber-100 text-amber-800 border-amber-300"
                             : "bg-[#dcfce7] text-[#15803d] border-emerald-300"
@@ -189,33 +196,26 @@ export function TransactionsView({
                     </div>
                   </div>
 
-                  {(onUpdateTransaction || onDeleteTransaction) && (
-                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                      <span className="text-[10px] text-slate-500 truncate">
-                        {t.note}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {onUpdateTransaction && (
-                          <button
-                            type="button"
-                            onClick={() => openEditModal(t)}
-                            className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0c3582] cursor-pointer"
-                          >
-                            Edit
-                          </button>
-                        )}
-                        {onDeleteTransaction && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              requireAdmin(() => setDeletingTx(t))
-                            }
-                            className="rounded-full border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700 cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        )}
-                      </div>
+                  {isAdmin && (onUpdateTransaction || onDeleteTransaction) && (
+                    <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-slate-100">
+                      {onUpdateTransaction && (
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(t)}
+                          className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0c3582] cursor-pointer"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {onDeleteTransaction && (
+                        <button
+                          type="button"
+                          onClick={() => requireAdmin(() => setDeletingTx(t))}
+                          className="rounded-full border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-0.5 text-[10px] font-bold text-red-700 cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      )}
                     </div>
                   )}
                 </div>

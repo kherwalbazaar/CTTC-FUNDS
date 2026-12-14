@@ -47,7 +47,7 @@ export function MemberDetailsView({
   onDeleteMember,
   onUpsertMonthPayment,
 }: MemberDetailsViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
   const entitlement = computeMemberEntitlement(member, transactions, loans);
   const isNegativeEntitlement = entitlement.youWillGet < 0;
@@ -223,7 +223,7 @@ export function MemberDetailsView({
           </div>
         </div>
 
-        {(onUpdateMember || onDeleteMember) && (
+        {isAdmin && (onUpdateMember || onDeleteMember) && (
           <div className="flex flex-wrap items-center justify-end gap-2">
             {onUpdateMember && (
               <button
@@ -257,12 +257,18 @@ export function MemberDetailsView({
             </span>
           </div>
 
-          <div className="bg-[#f3f8ff] border-b border-blue-100 grid grid-cols-5 px-3 sm:px-5 py-2.5 text-[11px] sm:text-xs font-bold text-[#0a2c7a] gap-1">
+          <div
+            className={`bg-[#f3f8ff] border-b border-blue-100 grid px-3 sm:px-5 py-2.5 text-[11px] sm:text-xs font-bold text-[#0a2c7a] gap-1 ${
+              isAdmin && onUpsertMonthPayment ? "grid-cols-5" : "grid-cols-4"
+            }`}
+          >
             <div className="text-left">Month</div>
             <div className="text-center">Loan</div>
             <div className="text-center">Status</div>
             <div className="text-right">Payable</div>
-            <div className="text-right">Action</div>
+            {isAdmin && onUpsertMonthPayment && (
+              <div className="text-right">Action</div>
+            )}
           </div>
 
           <div className="divide-y divide-slate-200/90">
@@ -289,7 +295,9 @@ export function MemberDetailsView({
               return (
                 <div
                   key={cm.code}
-                  className="grid grid-cols-5 items-center px-3 sm:px-5 py-2.5 text-[11px] sm:text-xs gap-1 odd:bg-white even:bg-[#f8fbff]"
+                  className={`grid items-center px-3 sm:px-5 py-2.5 text-[11px] sm:text-xs gap-1 odd:bg-white even:bg-[#f8fbff] ${
+                    isAdmin && onUpsertMonthPayment ? "grid-cols-5" : "grid-cols-4"
+                  }`}
                 >
                   <div className="font-semibold text-[#0a2c7a] truncate text-left">
                     {cm.full}
@@ -320,8 +328,8 @@ export function MemberDetailsView({
                   >
                     {formatINR(displayTotal)}
                   </div>
-                  <div className="flex justify-end">
-                    {onUpsertMonthPayment && (
+                  {isAdmin && onUpsertMonthPayment && (
+                    <div className="flex justify-end">
                       <button
                         type="button"
                         onClick={() => openMonthPaymentModal(cm.index)}
@@ -329,8 +337,8 @@ export function MemberDetailsView({
                       >
                         {isPaid ? "Edit" : "Record"}
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               );
             })}

@@ -3,15 +3,18 @@
 import { useMemo, useState, type FormEvent } from "react";
 import {
   formatINR,
+  type Loan,
   type PaymentMethod,
   type Transaction,
   type TransactionKind,
 } from "@/data/members";
 import { usePermissions } from "@/lib/permissions";
+import { FundLoanSummaryStrip } from "@/components/FundLoanSummaryStrip";
 import { DesktopTable, type DesktopTableColumn } from "./DesktopTable";
 
 interface DesktopTransactionsViewProps {
   transactions: Transaction[];
+  loans?: Loan[];
   onNewPayment: () => void;
   onUpdateTransaction: (payload: {
     id: string;
@@ -28,11 +31,12 @@ interface DesktopTransactionsViewProps {
 
 export function DesktopTransactionsView({
   transactions,
+  loans = [],
   onNewPayment,
   onUpdateTransaction,
   onDeleteTransaction,
 }: DesktopTransactionsViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | TransactionKind>("all");
   const [editingTx, setEditingTx] = useState<Transaction | null>(null);
@@ -91,6 +95,14 @@ export function DesktopTransactionsView({
 
   const columns: DesktopTableColumn<Transaction>[] = [
     {
+      key: "member",
+      header: "Member",
+      sortValue: (t) => t.memberName,
+      render: (t) => (
+        <div className="font-semibold text-slate-900">{t.memberName}</div>
+      ),
+    },
+    {
       key: "id",
       header: "TXN ID",
       sortValue: (t) => t.id,
@@ -98,19 +110,6 @@ export function DesktopTransactionsView({
         <span className="font-semibold text-blue-700 tabular-nums whitespace-nowrap">
           {t.id}
         </span>
-      ),
-    },
-    {
-      key: "member",
-      header: "Member",
-      sortValue: (t) => t.memberName,
-      render: (t) => (
-        <div>
-          <div className="font-semibold text-slate-900">{t.memberName}</div>
-          <div className="text-[11px] text-slate-500 truncate max-w-[220px]">
-            {t.note}
-          </div>
-        </div>
       ),
     },
     {
@@ -192,45 +191,50 @@ export function DesktopTransactionsView({
         </span>
       ),
     },
-    {
-      key: "actions",
-      header: "Actions",
-      align: "right",
-      render: (t) => (
-        <div className="inline-flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() =>
-              requireAdmin(() => {
-                setEditingTx(t);
-                setEditShare(String(t.shareAmount));
-                setEditInterest(String(t.interestAmount));
-                setEditPrincipal(String(t.principalAmount));
-                setEditMethod(t.method);
-                setEditDate(t.date);
-                setEditStatus(t.status);
-                setEditNote(t.note);
-                setEditError("");
-              })
-            }
-            className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            onClick={() => requireAdmin(() => setDeletingTx(t))}
-            className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
-          >
-            Delete
-          </button>
-        </div>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            header: "Actions",
+            align: "right" as const,
+            render: (t: Transaction) => (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    requireAdmin(() => {
+                      setEditingTx(t);
+                      setEditShare(String(t.shareAmount));
+                      setEditInterest(String(t.interestAmount));
+                      setEditPrincipal(String(t.principalAmount));
+                      setEditMethod(t.method);
+                      setEditDate(t.date);
+                      setEditStatus(t.status);
+                      setEditNote(t.note);
+                      setEditError("");
+                    })
+                  }
+                  className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requireAdmin(() => setDeletingTx(t))}
+                  className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-xs font-medium text-red-700 cursor-pointer"
+                >
+                  Delete
+                </button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
     <div className="p-5 lg:p-6 space-y-5 max-w-[1600px] mx-auto">
+      <FundLoanSummaryStrip transactions={transactions} loans={loans} />
       <DesktopTable
         rows={filtered}
         columns={columns}

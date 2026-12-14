@@ -60,7 +60,7 @@ export function DesktopMemberDetailsView({
   onDeleteMember,
   onUpsertMonthPayment,
 }: DesktopMemberDetailsViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
   const entitlement = computeMemberEntitlement(member, transactions, loans);
   const memberTransactions = transactions.filter(
@@ -282,20 +282,24 @@ export function DesktopMemberDetailsView({
           </span>
         ),
     },
-    {
-      key: "actions",
-      header: "Action",
-      align: "right",
-      render: (r) => (
-        <button
-          type="button"
-          onClick={() => openMonthModal(r.cm.index)}
-          className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
-        >
-          {r.isPaid ? "Edit" : "Record"}
-        </button>
-      ),
-    },
+    ...(isAdmin
+      ? [
+          {
+            key: "actions",
+            header: "Action",
+            align: "right" as const,
+            render: (r: MemberMonthRow) => (
+              <button
+                type="button"
+                onClick={() => openMonthModal(r.cm.index)}
+                className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
+              >
+                {r.isPaid ? "Edit" : "Record"}
+              </button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -331,31 +335,33 @@ export function DesktopMemberDetailsView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              requireAdmin(() => {
-                setEditName(member.name);
-                setEditShare(String(member.amount));
-                setEditNote(member.note);
-                setEditStatus(member.status);
-                setEditError("");
-                setShowEditMember(true);
-              })
-            }
-            className="rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 text-xs font-semibold text-blue-700 cursor-pointer"
-          >
-            Edit Member
-          </button>
-          <button
-            type="button"
-            onClick={() => requireAdmin(() => setShowDeleteMember(true))}
-            className="rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 px-3.5 py-2 text-xs font-semibold text-red-700 cursor-pointer"
-          >
-            Delete Member
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                requireAdmin(() => {
+                  setEditName(member.name);
+                  setEditShare(String(member.amount));
+                  setEditNote(member.note);
+                  setEditStatus(member.status);
+                  setEditError("");
+                  setShowEditMember(true);
+                })
+              }
+              className="rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 px-3.5 py-2 text-xs font-semibold text-blue-700 cursor-pointer"
+            >
+              Edit Member
+            </button>
+            <button
+              type="button"
+              onClick={() => requireAdmin(() => setShowDeleteMember(true))}
+              className="rounded-lg border border-red-200 bg-red-50 hover:bg-red-100 px-3.5 py-2 text-xs font-semibold text-red-700 cursor-pointer"
+            >
+              Delete Member
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 4 KPI Summary Cards */}

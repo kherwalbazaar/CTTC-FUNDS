@@ -9,6 +9,7 @@ import {
   type Member,
   type Transaction,
 } from "@/data/members";
+import { FundLoanSummaryStrip } from "./FundLoanSummaryStrip";
 
 interface ReportsViewProps {
   members?: Member[];
@@ -36,6 +37,8 @@ export function ReportsView({
   return (
     <div className="w-full bg-[#eef5ff]">
       <main className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4">
+        <FundLoanSummaryStrip transactions={transactions} loans={loans} />
+
         {/* Top Pool & Interest Summary */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="rounded-2xl bg-white border border-blue-200 p-4 shadow-sm">

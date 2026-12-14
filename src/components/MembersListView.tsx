@@ -7,6 +7,7 @@ import {
   type Member,
   type Transaction,
 } from "@/data/members";
+import { FundLoanSummaryStrip } from "./FundLoanSummaryStrip";
 
 interface MembersListViewProps {
   members: Member[];
@@ -26,6 +27,8 @@ const SHARE_FEE_PRESETS = [2000, 3000, 4000, 5000, 6000];
 
 export function MembersListView({
   members,
+  transactions = [],
+  loans = [],
   showAddModal,
   onCloseAddModal,
   onAddMember,
@@ -90,6 +93,8 @@ export function MembersListView({
   return (
     <div className="w-full bg-[#eef5ff]">
       <main className="max-w-5xl mx-auto p-3 sm:p-5 space-y-3">
+        <FundLoanSummaryStrip transactions={transactions} loans={loans} />
+
         {addedBanner && (
           <div className="rounded-2xl bg-[#dcfce7] border border-emerald-300 px-4 py-2.5 flex items-center justify-between gap-3 shadow-xs">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-[#14532d]">

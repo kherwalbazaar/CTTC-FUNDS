@@ -23,6 +23,7 @@ interface PermissionContextValue {
   sessionToken: string | null;
   requireAdmin: (action: (sessionToken: string) => void) => void;
   openAdminAuthorization: () => void;
+  closeAdminAuthorization: () => void;
   lockAdminMode: () => void;
   invalidateAdminSession: () => void;
 }
@@ -104,6 +105,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
         sessionToken: adminSession?.token ?? null,
         requireAdmin,
         openAdminAuthorization,
+        closeAdminAuthorization: handleClose,
         lockAdminMode,
         invalidateAdminSession,
       }}

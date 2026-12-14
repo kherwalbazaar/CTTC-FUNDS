@@ -92,6 +92,9 @@ export function DashboardView({
 }: DashboardViewProps) {
   const activeMonth = getCycleMonth(activeMonthIndex);
   const metrics = computeFundMetrics(transactions, loans);
+  const totalLoanAmount = loans.reduce((sum, l) => sum + l.principal, 0);
+  const remainingBalance =
+    metrics.totalCollectedShares + metrics.totalInterestEarned - totalLoanAmount;
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const totalMembers = sortedMembers.length;
   const monthlySharePool = sortedMembers.reduce((sum, m) => sum + m.amount, 0);
@@ -192,7 +195,7 @@ export function DashboardView({
 
           <KpiCard
             title="Balance"
-            value={formatINR(metrics.availableCashBalance)}
+            value={formatINR(remainingBalance)}
             cardClass="bg-[#f3e8ff] border-purple-300/80"
             headerClass="from-[#8b5cf6] to-[#6d28d9]"
             waveClass="text-[#f3e8ff]"
@@ -316,14 +319,23 @@ export function DashboardView({
                 activeMonthIndex,
                 loans
               );
+              const totalLoanPrincipal = loans
+                .filter((l) => l.memberId === m.id)
+                .reduce((sum, l) => sum + l.principal, 0);
+              const displayLoanAmount =
+                billing.activeLoanPrincipalTotal > 0
+                  ? billing.activeLoanPrincipalTotal
+                  : totalLoanPrincipal;
+              const isSettledLoan =
+                billing.activeLoanPrincipalTotal === 0 && totalLoanPrincipal > 0;
               return (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => onOpenMemberDetails(m.id)}
-                  className="w-full text-left grid grid-cols-[1fr_76px_98px] sm:grid-cols-[1fr_100px_130px] items-center gap-2 odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/90 px-3 sm:px-4 py-2 transition cursor-pointer"
+                  className="w-full text-left grid grid-cols-[1fr_72px_94px] sm:grid-cols-[1fr_96px_126px] items-center gap-1.5 sm:gap-2 odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/90 px-2.5 sm:px-4 py-2 transition cursor-pointer"
                 >
-                  <div className="flex items-center gap-1.5 min-w-0">
+                  <div className="flex items-center gap-1 min-w-0">
                     <span className="text-xs sm:text-[13px] font-light text-[#0a2c7a] tabular-nums shrink-0">
                       {idx + 1}.
                     </span>
@@ -342,15 +354,19 @@ export function DashboardView({
                   </div>
 
                   <div className="text-right">
-                    {billing.activeLoanPrincipalTotal > 0 ? (
+                    {displayLoanAmount > 0 ? (
                       <span
-                        title={`Active Loan: ${formatINR(billing.activeLoanPrincipalTotal)}`}
-                        aria-label={`Active Loan ${formatINR(billing.activeLoanPrincipalTotal)}`}
+                        title={
+                          isSettledLoan
+                            ? `Loan Amount (Settled): ${formatINR(displayLoanAmount)}`
+                            : `Active Loan: ${formatINR(displayLoanAmount)}`
+                        }
+                        aria-label={`Loan Amount ${formatINR(displayLoanAmount)}`}
                         className="inline-flex items-center gap-1 sm:gap-1.5 bg-amber-50 border border-amber-300 text-amber-800 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full shadow-xs whitespace-nowrap"
                       >
                         <LoanBagHandIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
                         <span className="text-[11px] sm:text-xs font-black tracking-tight tabular-nums">
-                          {formatINR(billing.activeLoanPrincipalTotal)}
+                          {formatINR(displayLoanAmount)}
                         </span>
                       </span>
                     ) : null}

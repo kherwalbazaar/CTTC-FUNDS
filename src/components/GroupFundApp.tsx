@@ -30,6 +30,16 @@ import {
   type PendingGroupFundWrite,
 } from "@/lib/local-store";
 import { PermissionProvider, usePermissions } from "@/lib/permissions";
+import {
+  type CttcHistoryState,
+  commitCttcHistoryState,
+  hasCttcSidebarOverlay,
+  initCttcHistory,
+  popCttcSidebarOverlay,
+  pushCttcSidebarOverlay,
+  stepCttcBack,
+  syncCttcHistoryFromPopState,
+} from "@/lib/app-history";
 import { CreateLoanView, type CreateLoanPayload } from "./CreateLoanView";
 import { DashboardView } from "./DashboardView";
 import { CommunityEmblem, HamburgerIcon } from "./Icons";
@@ -135,6 +145,7 @@ function GroupFundAppInner() {
   const {
     isAdmin,
     requireAdmin,
+    closeAdminAuthorization,
     lockAdminMode,
     invalidateAdminSession,
   } = usePermissions();
@@ -286,6 +297,35 @@ function GroupFundAppInner() {
   }, []);
 
   useEffect(() => {
+    initCttcHistory();
+
+    const handlePopState = (event: PopStateEvent) => {
+      const state =
+        event.state && typeof event.state === "object"
+          ? (event.state as CttcHistoryState)
+          : null;
+
+      setAddMemberModalOpen(false);
+      closeAdminAuthorization();
+
+      const { nextView, sidebarOpen: nextSidebarOpen } =
+        syncCttcHistoryFromPopState(state);
+      setSidebarOpen(nextSidebarOpen);
+
+      if (typeof state?.cttcSelectedMemberId === "number") {
+        setSelectedMemberId(state.cttcSelectedMemberId);
+      }
+      if (state?.cttcMemberReturnView) {
+        setMemberReturnView(state.cttcMemberReturnView);
+      }
+      setView(nextView);
+    };
+
+    window.addEventListener("popstate", handlePopState);
+    return () => window.removeEventListener("popstate", handlePopState);
+  }, [closeAdminAuthorization]);
+
+  useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     let active = true;
     void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(
@@ -402,17 +442,61 @@ function GroupFundAppInner() {
     });
   };
 
-  const openView = (nextView: AppView) => {
-    setAddMemberModalOpen(false);
-    if (
-      nextView === "new-payment" ||
-      nextView === "loan" ||
-      nextView === "create-loan"
-    ) {
+  const commitHistoryState = (
+    nextView: AppView | "member-details",
+    nextSelectedMemberId: number,
+    nextReturnView: AppView,
+    replace = false
+  ) => {
+    commitCttcHistoryState(
+      nextView,
+      nextSelectedMemberId,
+      nextReturnView,
+      replace
+    );
+  };
+
+  const openMobileSidebar = () => {
+    if (sidebarOpen) {
+      if (!popCttcSidebarOverlay()) {
+        setSidebarOpen(false);
+      }
+      return;
+    }
+    pushCttcSidebarOverlay(view, selectedMemberId, memberReturnView);
+    setSidebarOpen(true);
+  };
+
+  const closeMobileSidebar = () => {
+    if (!popCttcSidebarOverlay()) {
       setSidebarOpen(false);
     }
+  };
+
+  const openView = (nextView: AppView, options?: { replace?: boolean }) => {
+    setAddMemberModalOpen(false);
+    setSidebarOpen(false);
+    if (nextView === view && !options?.replace && !hasCttcSidebarOverlay()) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    commitHistoryState(
+      nextView,
+      selectedMemberId,
+      memberReturnView,
+      options?.replace ?? false
+    );
     setView(nextView);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const goBack = (fallbackView: AppView) => {
+    setAddMemberModalOpen(false);
+    setSidebarOpen(false);
+    if (stepCttcBack()) {
+      return;
+    }
+    openView(fallbackView, { replace: true });
   };
 
   const navigateTo = (nextView: AppView) => {
@@ -508,6 +592,11 @@ function GroupFundAppInner() {
     memberId: number,
     returnTo: AppView = "dashboard"
   ) => {
+    if (view === "member-details" && selectedMemberId === memberId) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    commitHistoryState("member-details", memberId, returnTo);
     setSelectedMemberId(memberId);
     setMemberReturnView(returnTo);
     setView("member-details");
@@ -1116,55 +1205,55 @@ function GroupFundAppInner() {
     ? {
         title: selectedMember.name,
         subtitle: `Member #${selectedMemberRank} • ${getCycleMonth(activeMonthIndex).short}`,
-        onBack: () => openView(memberReturnView),
+        onBack: () => goBack(memberReturnView),
       }
     : view === "members"
       ? {
           title: "Members",
           subtitle: `${members.length} Active Members • Oct 2026 – Sep 2027`,
-          onBack: () => openView("dashboard"),
+          onBack: () => goBack("dashboard"),
         }
       : view === "loan"
         ? {
             title: "Loan Management",
             subtitle: "Member Support • Simple & Transparent",
-            onBack: () => openView("dashboard"),
+            onBack: () => goBack("dashboard"),
           }
         : view === "create-loan"
           ? {
               title: "Create Loan Management",
               subtitle: "Issue & Manage Member Loans",
-              onBack: () => openView("loan"),
+              onBack: () => goBack("loan"),
             }
           : view === "transactions"
             ? {
                 title: "Transactions",
                 subtitle: `${transactions.length} Entries • Shares & Loans`,
-                onBack: () => openView("dashboard"),
+                onBack: () => goBack("dashboard"),
               }
             : view === "new-payment"
               ? {
                   title: "New Payment",
                   subtitle: "Record Member Contribution",
-                  onBack: () => openView("dashboard"),
+                  onBack: () => goBack("dashboard"),
                 }
               : view === "reports"
                 ? {
                     title: "Reports",
                     subtitle: "12-Month Summary & Interest Pool",
-                    onBack: () => openView("dashboard"),
+                    onBack: () => goBack("dashboard"),
                   }
                 : view === "interest"
                   ? {
                       title: "Interest Management",
                       subtitle: "1% Monthly Loan Interest",
-                      onBack: () => openView("dashboard"),
+                      onBack: () => goBack("dashboard"),
                     }
                   : view === "settings"
                     ? {
                         title: "Settings",
                         subtitle: "Group Configuration & Alerts",
-                        onBack: () => openView("dashboard"),
+                        onBack: () => goBack("dashboard"),
                       }
                     : null;
 
@@ -1399,7 +1488,7 @@ function GroupFundAppInner() {
                 activeMonthIndex={activeMonthIndex}
                 transactions={transactions}
                 loans={loans}
-                onBack={() => openView(memberReturnView)}
+                onBack={() => goBack(memberReturnView)}
                 onUpdateMember={handleUpdateMember}
                 onDeleteMember={handleDeleteMember}
                 onUpsertMonthPayment={handleUpsertMonthPayment}
@@ -1421,6 +1510,7 @@ function GroupFundAppInner() {
             {view === "transactions" && (
               <DesktopTransactionsView
                 transactions={transactions}
+                loans={loans}
                 onNewPayment={() => openView("new-payment")}
                 onUpdateTransaction={handleUpdateTransaction}
                 onDeleteTransaction={handleDeleteTransaction}
@@ -1450,7 +1540,7 @@ function GroupFundAppInner() {
                 activeMonthIndex={activeMonthIndex}
                 loans={loans}
                 transactions={transactions}
-                onBack={() => openView("loan")}
+                onBack={() => goBack("loan")}
                 onViewLoans={() => openView("loan")}
                 onCreateLoan={handleCreateLoan}
                 onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
@@ -1496,7 +1586,7 @@ function GroupFundAppInner() {
               {/* Mobile Drawer Toggle */}
               <button
                 type="button"
-                onClick={() => setSidebarOpen((prev) => !prev)}
+                onClick={openMobileSidebar}
                 aria-label={
                   sidebarOpen ? "Close navigation menu" : "Open navigation menu"
                 }
@@ -1654,7 +1744,7 @@ function GroupFundAppInner() {
           activeLoansCount={activeLoansCount}
           memberCount={members.length}
           onNavigate={navigateTo}
-          onClose={() => setSidebarOpen(false)}
+          onClose={closeMobileSidebar}
         />
 
         <div className="flex-1 min-w-0">
@@ -1718,7 +1808,7 @@ function GroupFundAppInner() {
               activeMonthIndex={activeMonthIndex}
               loans={loans}
               transactions={transactions}
-              onBack={() => openView("loan")}
+              onBack={() => goBack("loan")}
               onViewLoans={() => openView("loan")}
               onCreateLoan={handleCreateLoan}
               onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
@@ -1746,7 +1836,7 @@ function GroupFundAppInner() {
               activeMonthIndex={activeMonthIndex}
               loans={loans}
               transactions={transactions}
-              onBack={() => openView("dashboard")}
+              onBack={() => goBack("dashboard")}
               onAddPayment={handleAddPayment}
               onViewTransactions={() => openView("transactions")}
             />
@@ -1755,6 +1845,7 @@ function GroupFundAppInner() {
           {view === "transactions" && (
             <TransactionsView
               transactions={transactions}
+              loans={loans}
               onNewPayment={() => navigateTo("new-payment")}
               onUpdateTransaction={handleUpdateTransaction}
               onDeleteTransaction={handleDeleteTransaction}
