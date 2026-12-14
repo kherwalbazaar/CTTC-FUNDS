@@ -293,3 +293,53 @@ export function ShieldLockIcon({
     </svg>
   );
 }
+
+export function PlayStoreIcon({
+  className = "w-4 h-4",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        d="M3.61 1.814L13.793 12 3.61 22.186a1.75 1.75 0 0 1-.61-1.34V3.154c0-.517.224-.998.61-1.34z"
+        fill="#32bbff"
+      />
+      <path
+        d="M17.295 8.498L13.793 12l3.502 3.502 3.95-2.256c.96-.549.96-1.943 0-2.492l-3.95-2.256z"
+        fill="#ffce00"
+      />
+      <path
+        d="M3.61 22.186L13.793 12l3.502 3.502-12.56 7.175a1.68 1.68 0 0 1-1.125-.491z"
+        fill="#f14336"
+      />
+      <path
+        d="M3.61 1.814c.31-.271.737-.376 1.125-.154l12.56 7.175L13.793 12 3.61 1.814z"
+        fill="#00d25b"
+      />
+    </svg>
+  );
+}
+
+export function DownloadIcon({
+  className = "w-4 h-4",
+}: {
+  className?: string;
+}) {
+  return (
+    <svg
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
+      <path
+        d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

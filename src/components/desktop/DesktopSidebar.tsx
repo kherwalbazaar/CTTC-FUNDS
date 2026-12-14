@@ -2,12 +2,15 @@
 
 import type { ReactNode } from "react";
 import type { AppView } from "@/components/Sidebar";
+import { usePwaInstall } from "@/components/PwaInstallPrompt";
 import { usePermissions } from "@/lib/permissions";
 import {
   CommunityEmblem,
+  DownloadIcon,
   GroupUsersIcon,
   HandshakeIcon,
   LoanWalletIcon,
+  PlayStoreIcon,
   ReportsBarIcon,
   ShieldLockIcon,
   TransactionsIcon,
@@ -38,6 +41,7 @@ export function DesktopSidebar({
   memberCount,
 }: DesktopSidebarProps) {
   const { openAdminAuthorization } = usePermissions();
+  const { canShowInstallOption, openInstallPopup } = usePwaInstall();
   const navItems: DesktopNavItem[] = [
     {
       id: "dashboard",
@@ -283,17 +287,41 @@ export function DesktopSidebar({
         </div>
       </nav>
 
-      {/* Cycle Footer */}
-      {!isCollapsed && (
-        <div className="p-3 border-t border-slate-200">
-          <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2.5">
-            <div className="text-[11px] font-semibold text-slate-800">
-              12-Month Fund Cycle
+      {/* Download as APK & Cycle Footer */}
+      {(canShowInstallOption || !isCollapsed) && (
+        <div className="p-3 border-t border-slate-200 space-y-2.5">
+          {canShowInstallOption && (
+            <button
+              type="button"
+              onClick={openInstallPopup}
+              title={isCollapsed ? "Download as APK" : undefined}
+              className={`w-full flex items-center ${
+                isCollapsed ? "justify-center px-2" : "justify-between px-3"
+              } py-2.5 rounded-lg text-[13px] font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200/90 transition cursor-pointer`}
+            >
+              <span className="flex items-center gap-2.5 min-w-0">
+                <span className="w-5 h-5 rounded bg-white border border-emerald-200 flex items-center justify-center shrink-0 shadow-2xs">
+                  <PlayStoreIcon className="w-3.5 h-3.5" />
+                </span>
+                {!isCollapsed && (
+                  <span className="truncate">Download as APK</span>
+                )}
+              </span>
+              {!isCollapsed && (
+                <DownloadIcon className="w-4 h-4 shrink-0 text-emerald-700" />
+              )}
+            </button>
+          )}
+          {!isCollapsed && (
+            <div className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2.5">
+              <div className="text-[11px] font-semibold text-slate-800">
+                12-Month Fund Cycle
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5">
+                Oct 2026 &ndash; Sep 2027
+              </div>
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
-              Oct 2026 &ndash; Sep 2027
-            </div>
-          </div>
+          )}
         </div>
       )}
     </aside>

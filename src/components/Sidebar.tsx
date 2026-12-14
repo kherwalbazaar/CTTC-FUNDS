@@ -1,12 +1,15 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { usePwaInstall } from "@/components/PwaInstallPrompt";
 import { usePermissions } from "@/lib/permissions";
 import {
   CommunityEmblem,
+  DownloadIcon,
   GroupUsersIcon,
   HandshakeIcon,
   LoanWalletIcon,
+  PlayStoreIcon,
   ReportsBarIcon,
   ShieldLockIcon,
   TransactionsIcon,
@@ -112,6 +115,7 @@ function SidebarNavContent({
   showMobileHeader?: boolean;
 }) {
   const { openAdminAuthorization } = usePermissions();
+  const { canShowInstallOption, openInstallPopup } = usePwaInstall();
   return (
     <div className="flex flex-col h-full bg-white text-slate-800 border-r border-blue-200/90 select-none">
       {showMobileHeader && (
@@ -260,16 +264,47 @@ function SidebarNavContent({
         </div>
       </nav>
 
-      {!isCollapsed && (
-        <div className="p-3 border-t border-blue-100">
-          <div className="rounded-xl bg-[#eef5ff] border border-blue-200/80 px-3 py-2 text-center">
-            <div className="text-[11px] font-extrabold italic text-[#0c3582]">
-              Save Together &bull; Grow Together
+      {(canShowInstallOption || !isCollapsed) && (
+        <div className="p-3 border-t border-blue-100 space-y-2.5">
+          {canShowInstallOption && (
+            <button
+              type="button"
+              onClick={() => {
+                (onCloseForModal ?? onClose)();
+                openInstallPopup();
+              }}
+              className="w-full group flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left bg-emerald-50 text-emerald-900 hover:bg-emerald-100 border border-emerald-200/90 transition-all cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl bg-white border border-emerald-200 flex items-center justify-center shrink-0 shadow-xs">
+                <PlayStoreIcon className="w-5 h-5" />
+              </span>
+              {!isCollapsed && (
+                <>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-bold tracking-tight truncate">
+                      Download as APK
+                    </div>
+                    <div className="text-[10px] font-medium text-emerald-700 truncate">
+                      Install Android / Desktop App
+                    </div>
+                  </div>
+                  <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                    <DownloadIcon className="w-4 h-4" />
+                  </span>
+                </>
+              )}
+            </button>
+          )}
+          {!isCollapsed && (
+            <div className="rounded-xl bg-[#eef5ff] border border-blue-200/80 px-3 py-2 text-center">
+              <div className="text-[11px] font-extrabold italic text-[#0c3582]">
+                Save Together &bull; Grow Together
+              </div>
+              <div className="text-[10px] font-semibold text-[#15459e] mt-0.5">
+                12-Month Cycle: Oct 2026 &ndash; Sep 2027
+              </div>
             </div>
-            <div className="text-[10px] font-semibold text-[#15459e] mt-0.5">
-              12-Month Cycle: Oct 2026 &ndash; Sep 2027
-            </div>
-          </div>
+          )}
         </div>
       )}
     </div>
