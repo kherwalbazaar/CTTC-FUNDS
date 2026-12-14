@@ -9,6 +9,7 @@ import {
   type PaymentMethod,
   type Transaction,
 } from "@/data/members";
+import { usePermissions } from "@/lib/permissions";
 import { FundLoanSummaryStrip } from "./FundLoanSummaryStrip";
 import { LoanRowList } from "./LoanRowList";
 
@@ -48,6 +49,7 @@ export function LoanView({
   onUpdateLoan,
   onDeleteLoan,
 }: LoanViewProps) {
+  const { isAdmin } = usePermissions();
   const metrics = computeFundMetrics(transactions, loans);
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [filterTab, setFilterTab] = useState<"Active" | "Settled" | "All">("All");
@@ -127,13 +129,15 @@ export function LoanView({
               ). A flat 1% monthly interest applies starting the very next month
               until settled (by Sep 2027).
             </p>
-            <button
-              type="button"
-              onClick={onRequestCreateLoan}
-              className="bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold px-4 py-2 rounded-full shadow-sm cursor-pointer"
-            >
-              + Create First Loan
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={onRequestCreateLoan}
+                className="bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold px-4 py-2 rounded-full shadow-sm cursor-pointer"
+              >
+                + Create First Loan
+              </button>
+            )}
           </div>
         ) : (
           <section

@@ -2,6 +2,7 @@
 
 import type { ReactNode } from "react";
 import {
+  CYCLE_MONTHS,
   computeFundMetrics,
   formatINR,
   getCycleMonth,
@@ -115,6 +116,18 @@ export function DashboardView({
       ? Math.min(100, Math.round((activeMonthSharesCollected / monthlySharePool) * 100))
       : 0;
   const isComplete = completionPct >= 100;
+
+  const nextMonth =
+    activeMonthIndex < CYCLE_MONTHS.length
+      ? getCycleMonth(activeMonthIndex + 1)
+      : null;
+  const nextCollectionAmount = nextMonth
+    ? sortedMembers.reduce(
+        (sum, m) =>
+          sum + getMemberBillingForMonth(m, nextMonth.index, loans).totalPayable,
+        0
+      )
+    : 0;
 
   return (
     <div className="w-full bg-[#eef5ff]">
@@ -266,7 +279,7 @@ export function DashboardView({
           <div className="rounded-xl bg-[#fff7dc] border border-amber-300/90 p-2 sm:p-2.5 shadow-xs flex items-center gap-2">
             <div className="w-9 h-9 rounded-lg bg-white border border-amber-200 shadow-xs shrink-0 overflow-hidden flex flex-col">
               <div className="bg-[#ea580c] text-white text-[7.5px] font-normal text-center py-0.5 uppercase tracking-wider">
-                Due
+                Next
               </div>
               <div className="flex-1 grid grid-cols-3 gap-0.5 p-1 place-items-center">
                 <span className="w-1 h-1 rounded-[1px] bg-amber-400" />
@@ -279,12 +292,12 @@ export function DashboardView({
             </div>
             <div className="min-w-0">
               <div className="text-[10px] sm:text-[11px] font-normal text-[#78350f] truncate">
-                Next Due Date
+                Next Collection
               </div>
-              <div className="text-[14px] sm:text-[15px] font-light text-[#dc2626] leading-tight whitespace-nowrap tabular-nums">
-                31 Dec 2026
+              <div className="text-[16px] sm:text-[18px] font-bold text-[#b45309] leading-tight whitespace-nowrap tabular-nums">
+                {formatINR(nextCollectionAmount)}
               </div>
-              <span className="mt-0.5 inline-flex items-center gap-1 bg-[#dc2626] text-white text-[10px] font-normal px-2 py-0.5 rounded-full shadow-xs">
+              <span className="mt-0.5 inline-flex items-center gap-1 bg-[#d97706] text-white text-[10px] font-normal px-2 py-0.5 rounded-full shadow-xs">
                 <svg
                   className="w-2.5 h-2.5"
                   fill="none"
@@ -295,7 +308,7 @@ export function DashboardView({
                   <circle cx="12" cy="12" r="9" />
                   <path d="M12 7v5l3 2" strokeLinecap="round" />
                 </svg>
-                <span>5 Days Left</span>
+                <span>{nextMonth ? nextMonth.short : "Cycle End"}</span>
               </span>
             </div>
           </div>
@@ -402,9 +415,9 @@ export function DashboardView({
               ₹
             </div>
             <span className="text-[10px] sm:text-[11px] font-extrabold leading-tight">
-              New
+              Fund
               <br />
-              Payment
+              Collection
             </span>
           </button>
 

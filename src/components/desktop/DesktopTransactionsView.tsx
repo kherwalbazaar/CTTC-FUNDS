@@ -270,13 +270,15 @@ export function DesktopTransactionsView({
           </div>
         }
         toolbarExtra={
-          <button
-            type="button"
-            onClick={() => requireAdmin(onNewPayment)}
-            className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
-          >
-            + New Payment
-          </button>
+          isAdmin ? (
+            <button
+              type="button"
+              onClick={() => requireAdmin(onNewPayment)}
+              className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
+            >
+              + New Payment
+            </button>
+          ) : undefined
         }
         footer={
           <div className="flex items-center justify-between text-xs">

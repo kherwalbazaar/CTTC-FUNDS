@@ -4,22 +4,19 @@ import {
   createContext,
   useCallback,
   useContext,
-  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { NewPaymentPasswordModal } from "@/components/NewPaymentPasswordModal";
-import {
-  authorizeAdminSession,
-  revokeAdminSession,
-  type AdminSessionGrant,
-} from "@/lib/firebase";
+import { useRouter } from "next/navigation";
+import { AdminLoginModal } from "@/components/admin/AdminLoginModal";
+import { logoutAdminSession } from "@/lib/firebase";
 
 export type AccessRole = "PUBLIC" | "ADMIN";
 
 interface PermissionContextValue {
   role: AccessRole;
   isAdmin: boolean;
+  adminLoginId: string | null;
   sessionToken: string | null;
   requireAdmin: (action: (sessionToken: string) => void) => void;
   openAdminAuthorization: () => void;
@@ -30,95 +27,95 @@ interface PermissionContextValue {
 
 const PermissionContext = createContext<PermissionContextValue | null>(null);
 
-function isSessionValid(session: AdminSessionGrant | null): session is AdminSessionGrant {
-  return session !== null && session.expiresAt > Date.now();
+interface PermissionProviderProps {
+  children: ReactNode;
+  mode?: "public" | "admin";
+  adminLoginId?: string | null;
 }
 
-export function PermissionProvider({ children }: { children: ReactNode }) {
-  // Stored in memory only so reloads and new browser sessions default to PUBLIC read-only.
-  const [adminSession, setAdminSession] = useState<AdminSessionGrant | null>(
-    null
-  );
-  const [modalOpen, setModalOpen] = useState(false);
-  const pendingActionRef = useRef<((sessionToken: string) => void) | null>(null);
+export function PermissionProvider({
+  children,
+  mode = "public",
+  adminLoginId = null,
+}: PermissionProviderProps) {
+  const router = useRouter();
+  const [adminActive, setAdminActive] = useState(mode === "admin");
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
 
-  const isAdmin = adminSession !== null;
+  const isAdmin = mode === "admin" && adminActive;
   const role: AccessRole = isAdmin ? "ADMIN" : "PUBLIC";
 
   const lockAdminMode = useCallback(() => {
-    pendingActionRef.current = null;
-    setModalOpen(false);
-    setAdminSession((current) => {
-      if (current?.token && typeof navigator !== "undefined" && navigator.onLine) {
-        void revokeAdminSession(current.token);
+    setAdminActive(false);
+    void (async () => {
+      if (typeof navigator === "undefined" || navigator.onLine) {
+        await logoutAdminSession();
       }
-      return null;
-    });
-  }, []);
+      if (mode === "admin") {
+        router.replace("/admin/login");
+        router.refresh();
+      }
+    })();
+  }, [mode, router]);
 
   const invalidateAdminSession = useCallback(() => {
-    setAdminSession(null);
-  }, []);
+    setAdminActive(false);
+    if (mode === "admin") {
+      router.replace("/admin/login");
+      router.refresh();
+    }
+  }, [mode, router]);
 
   const openAdminAuthorization = useCallback(() => {
-    pendingActionRef.current = null;
-    setModalOpen(true);
+    if (isAdmin) {
+      router.push("/admin/dashboard");
+      return;
+    }
+    if (mode === "public") {
+      setLoginModalOpen(true);
+      return;
+    }
+    router.push("/admin/login");
+  }, [isAdmin, mode, router]);
+
+  const closeAdminAuthorization = useCallback(() => {
+    setLoginModalOpen(false);
   }, []);
 
   const requireAdmin = useCallback(
     (action: (sessionToken: string) => void) => {
-      if (isSessionValid(adminSession)) {
-        action(adminSession.token);
+      if (isAdmin) {
+        action("cookie-session");
         return;
       }
-      if (adminSession) {
-        setAdminSession(null);
+      if (mode === "public") {
+        setLoginModalOpen(true);
+        return;
       }
-      pendingActionRef.current = action;
-      setModalOpen(true);
+      router.push("/admin/login");
     },
-    [adminSession]
+    [isAdmin, mode, router]
   );
-
-  const handleClose = useCallback(() => {
-    pendingActionRef.current = null;
-    setModalOpen(false);
-  }, []);
-
-  const handleAuthorizeSuccess = useCallback(async (pin: string) => {
-    if (typeof navigator !== "undefined" && !navigator.onLine) {
-      throw new Error("Unable to verify PIN. Please try again.");
-    }
-    const grant = await authorizeAdminSession(pin);
-    setAdminSession(grant);
-    setModalOpen(false);
-    const pendingAction = pendingActionRef.current;
-    pendingActionRef.current = null;
-    pendingAction?.(grant.token);
-  }, []);
 
   return (
     <PermissionContext.Provider
       value={{
         role,
         isAdmin,
-        sessionToken: adminSession?.token ?? null,
+        adminLoginId: isAdmin ? adminLoginId : null,
+        sessionToken: isAdmin ? "cookie-session" : null,
         requireAdmin,
         openAdminAuthorization,
-        closeAdminAuthorization: handleClose,
+        closeAdminAuthorization,
         lockAdminMode,
         invalidateAdminSession,
       }}
     >
       {children}
-      {modalOpen && (
-        <NewPaymentPasswordModal
-          title="Admin Authorization Required"
-          description="This action requires administrator permission. Enter the security PIN to continue."
-          submitLabel="Unlock Admin Access"
-          submittingLabel="Verifying…"
-          onSuccess={handleAuthorizeSuccess}
-          onClose={handleClose}
+      {mode === "public" && (
+        <AdminLoginModal
+          isOpen={loginModalOpen}
+          onClose={closeAdminAuthorization}
         />
       )}
     </PermissionContext.Provider>
@@ -126,9 +123,9 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
 }
 
 export function usePermissions(): PermissionContextValue {
-  const ctx = useContext(PermissionContext);
-  if (!ctx) {
+  const context = useContext(PermissionContext);
+  if (!context) {
     throw new Error("usePermissions must be used within PermissionProvider");
   }
-  return ctx;
+  return context;
 }

@@ -11,6 +11,7 @@ export interface CttcHistoryState {
 const navHistory = {
   depth: 0,
   sidebarOverlayPushed: false,
+  preserveDialogsOnNextPop: false,
 };
 
 function getBaseHistoryState(): Record<string, unknown> {
@@ -23,22 +24,23 @@ function getBaseHistoryState(): Record<string, unknown> {
     : {};
 }
 
-export function initCttcHistory(): void {
+export function initCttcHistory(initialView: AppView = "dashboard"): void {
   if (typeof window === "undefined") {
     return;
   }
   window.history.replaceState(
     {
       ...getBaseHistoryState(),
-      cttcView: "dashboard" satisfies AppView,
+      cttcView: initialView,
       cttcSelectedMemberId: 0,
-      cttcMemberReturnView: "dashboard" satisfies AppView,
+      cttcMemberReturnView: initialView,
       cttcDepth: 0,
     },
     ""
   );
   navHistory.depth = 0;
   navHistory.sidebarOverlayPushed = false;
+  navHistory.preserveDialogsOnNextPop = false;
 }
 
 export function syncCttcHistoryFromPopState(
@@ -46,6 +48,7 @@ export function syncCttcHistoryFromPopState(
 ): {
   nextView: AppView | "member-details";
   sidebarOpen: boolean;
+  preserveDialogs: boolean;
 } {
   if (state?.cttcOverlay === "sidebar") {
     navHistory.sidebarOverlayPushed = true;
@@ -53,12 +56,16 @@ export function syncCttcHistoryFromPopState(
     navHistory.sidebarOverlayPushed = false;
   }
 
+  const preserveDialogs = navHistory.preserveDialogsOnNextPop;
+  navHistory.preserveDialogsOnNextPop = false;
+
   navHistory.depth =
     typeof state?.cttcDepth === "number" ? Math.max(0, state.cttcDepth) : 0;
 
   return {
     nextView: state?.cttcView ?? "dashboard",
     sidebarOpen: state?.cttcOverlay === "sidebar",
+    preserveDialogs,
   };
 }
 
@@ -114,11 +121,12 @@ export function pushCttcSidebarOverlay(
   );
 }
 
-export function popCttcSidebarOverlay(): boolean {
+export function popCttcSidebarOverlay(preserveDialogs = false): boolean {
   if (!navHistory.sidebarOverlayPushed) {
     return false;
   }
   navHistory.sidebarOverlayPushed = false;
+  navHistory.preserveDialogsOnNextPop = preserveDialogs;
   navHistory.depth = Math.max(0, navHistory.depth - 1);
   if (typeof window !== "undefined") {
     window.history.back();

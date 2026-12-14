@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 440" fill="none" role="img" aria-label="CTTC FUNDS Community Savings and Growth Illustration">
+  <defs>
+    <linearGradient id="bgCard" x1="0" y1="0" x2="640" y2="440" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#eef5ff" />
+      <stop offset="1" stop-color="#e7faed" />
+    </linearGradient>
+    <linearGradient id="blueGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e73f0" />
+      <stop offset="1" stop-color="#0a2c7a" />
+    </linearGradient>
+    <linearGradient id="greenGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22c55e" />
+      <stop offset="1" stop-color="#15803d" />
+    </linearGradient>
+  </defs>
+  <rect width="640" height="440" rx="24" fill="url(#bgCard)" />
+  <circle cx="530" cy="95" r="78" fill="#dbeafe" opacity="0.6" />
+  <circle cx="110" cy="360" r="65" fill="#bbf7d0" opacity="0.45" />
+
+  <!-- Main Financial Dashboard Card -->
+  <rect x="96" y="72" width="400" height="270" rx="18" fill="#ffffff" stroke="#bfdbfe" stroke-width="2" />
+  <rect x="96" y="72" width="400" height="44" rx="18" fill="url(#blueGrad)" />
+  <rect x="96" y="98" width="400" height="18" fill="url(#blueGrad)" />
+  <circle cx="122" cy="94" r="6" fill="#93c5fd" />
+  <circle cx="142" cy="94" r="6" fill="#6ee7b7" />
+  <rect x="166" y="88" width="140" height="12" rx="6" fill="#ffffff" opacity="0.88" />
+
+  <!-- Bar Chart inside Card -->
+  <rect x="132" y="250" width="32" height="58" rx="6" fill="#dbeafe" />
+  <rect x="178" y="224" width="32" height="84" rx="6" fill="#93c5fd" />
+  <rect x="224" y="198" width="32" height="110" rx="6" fill="#3b82f6" />
+  <rect x="270" y="168" width="32" height="140" rx="6" fill="#1e73f0" />
+  <rect x="316" y="140" width="32" height="168" rx="6" fill="url(#greenGrad)" />
+
+  <!-- Growth Trend Line -->
+  <path d="M148 238 L194 210 L240 184 L286 154 L332 126" stroke="#15803d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="148" cy="238" r="5" fill="#ffffff" stroke="#15803d" stroke-width="3" />
+  <circle cx="240" cy="184" r="5" fill="#ffffff" stroke="#15803d" stroke-width="3" />
+  <circle cx="332" cy="126" r="6" fill="#22c55e" stroke="#ffffff" stroke-width="3" />
+
+  <!-- Right Ledger Metrics inside Card -->
+  <rect x="372" y="142" width="96" height="44" rx="10" fill="#eff6ff" stroke="#bfdbfe" stroke-width="1.5" />
+  <rect x="386" y="154" width="44" height="7" rx="3.5" fill="#60a5fa" />
+  <rect x="386" y="167" width="66" height="9" rx="4.5" fill="#0a2c7a" />
+
+  <rect x="372" y="198" width="96" height="44" rx="10" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.5" />
+  <rect x="386" y="210" width="48" height="7" rx="3.5" fill="#34d399" />
+  <rect x="386" y="223" width="60" height="9" rx="4.5" fill="#15803d" />
+
+  <rect x="372" y="254" width="96" height="54" rx="10" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+  <circle cx="394" cy="281" r="12" fill="#1e73f0" />
+  <path d="M389 281 l4 4 l7-8" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="414" y="272" width="42" height="7" rx="3.5" fill="#64748b" />
+  <rect x="414" y="285" width="32" height="6" rx="3" fill="#94a3b8" />
+
+  <!-- Floating Shield Badge -->
+  <g transform="translate(454, 180)">
+    <rect x="0" y="0" width="128" height="144" rx="18" fill="#ffffff" stroke="#a7f3d0" stroke-width="2" />
+    <path d="M64 26 L100 40 V68 C100 92 84 111 64 119 C44 111 28 92 28 68 V40 L64 26 Z" fill="url(#greenGrad)" />
+    <path d="M49 71 L60 82 L81 59" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Community Members Group Card Bottom-Left -->
+  <g transform="translate(46, 260)">
+    <rect x="0" y="0" width="194" height="118" rx="16" fill="#ffffff" stroke="#bfdbfe" stroke-width="2" />
+    <circle cx="54" cy="46" r="16" fill="#1e73f0" />
+    <path d="M30 88 C30 72 78 72 78 88" fill="#1e73f0" />
+    <circle cx="97" cy="40" r="18" fill="#0a2c7a" />
+    <path d="M69 88 C69 68 125 68 125 88" fill="#0a2c7a" />
+    <circle cx="140" cy="46" r="16" fill="#16a34a" />
+    <path d="M116 88 C116 72 164 72 164 88" fill="#16a34a" />
+    <rect x="34" y="96" width="126" height="8" rx="4" fill="#dbeafe" />
+  </g>
+</svg>

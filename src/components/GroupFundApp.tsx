@@ -47,10 +47,12 @@ import { LoanView } from "./LoanView";
 import { MemberDetailsView } from "./MemberDetailsView";
 import { MembersListView } from "./MembersListView";
 import { NewPaymentView } from "./NewPaymentView";
+import { PublicFundCollectionView } from "./PublicFundCollectionView";
 import { ReportsView } from "./ReportsView";
 import { SettingsView } from "./SettingsView";
 import { Sidebar, type AppView } from "./Sidebar";
 import { TransactionsView } from "./TransactionsView";
+import { WhyJoinView } from "./WhyJoinView";
 import { DesktopDashboardView } from "./desktop/DesktopDashboardView";
 import { DesktopFundCollectionView } from "./desktop/DesktopFundCollectionView";
 import { DesktopInterestView } from "./desktop/DesktopInterestView";
@@ -133,15 +135,23 @@ function isAuthError(error: unknown): boolean {
   );
 }
 
-export function GroupFundApp() {
+export function GroupFundApp({
+  initialView = "dashboard",
+}: {
+  initialView?: AppView;
+} = {}) {
   return (
-    <PermissionProvider>
-      <GroupFundAppInner />
+    <PermissionProvider mode="public">
+      <GroupFundAppInner initialView={initialView} />
     </PermissionProvider>
   );
 }
 
-function GroupFundAppInner() {
+function GroupFundAppInner({
+  initialView = "dashboard",
+}: {
+  initialView?: AppView;
+}) {
   const {
     isAdmin,
     requireAdmin,
@@ -165,8 +175,9 @@ function GroupFundAppInner() {
   const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const queuedWriteRef = useRef<PendingGroupFundWrite | null>(null);
   const lastSyncedAtRef = useRef<number | null>(null);
-  const [view, setView] = useState<AppView | "member-details">("dashboard");
-  const [memberReturnView, setMemberReturnView] = useState<AppView>("dashboard");
+  const [view, setView] = useState<AppView | "member-details">(initialView);
+  const [memberReturnView, setMemberReturnView] =
+    useState<AppView>(initialView);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsedOverride, setSidebarCollapsedOverride] = useState<
     boolean | null
@@ -297,7 +308,7 @@ function GroupFundAppInner() {
   }, []);
 
   useEffect(() => {
-    initCttcHistory();
+    initCttcHistory(initialView);
 
     const handlePopState = (event: PopStateEvent) => {
       const state =
@@ -305,11 +316,12 @@ function GroupFundAppInner() {
           ? (event.state as CttcHistoryState)
           : null;
 
-      setAddMemberModalOpen(false);
-      closeAdminAuthorization();
-
-      const { nextView, sidebarOpen: nextSidebarOpen } =
+      const { nextView, sidebarOpen: nextSidebarOpen, preserveDialogs } =
         syncCttcHistoryFromPopState(state);
+      if (!preserveDialogs) {
+        setAddMemberModalOpen(false);
+        closeAdminAuthorization();
+      }
       setSidebarOpen(nextSidebarOpen);
 
       if (typeof state?.cttcSelectedMemberId === "number") {
@@ -323,21 +335,47 @@ function GroupFundAppInner() {
 
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, [closeAdminAuthorization]);
+  }, [closeAdminAuthorization, initialView]);
 
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
     let active = true;
-    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(
-      (error: unknown) => {
+
+    if (process.env.NODE_ENV !== "production") {
+      void navigator.serviceWorker
+        .getRegistrations()
+        .then((registrations) =>
+          Promise.all(registrations.map((registration) => registration.unregister()))
+        )
+        .then(() => {
+          if (typeof caches !== "undefined") {
+            return caches
+              .keys()
+              .then((keys) =>
+                Promise.all(
+                  keys
+                    .filter((key) => key.startsWith("cttc-funds-shell-"))
+                    .map((key) => caches.delete(key))
+                )
+              );
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+
+    void navigator.serviceWorker
+      .register("/sw.js", { scope: "/", updateViaCache: "none" })
+      .catch((error: unknown) => {
         if (!active) return;
         setDataError(
           error instanceof Error
             ? `Offline app caching could not be enabled: ${error.message}`
             : "Offline app caching could not be enabled."
         );
-      }
-    );
+      });
     return () => {
       active = false;
     };
@@ -467,8 +505,8 @@ function GroupFundAppInner() {
     setSidebarOpen(true);
   };
 
-  const closeMobileSidebar = () => {
-    if (!popCttcSidebarOverlay()) {
+  const closeMobileSidebar = (preserveDialogs = false) => {
+    if (!popCttcSidebarOverlay(preserveDialogs)) {
       setSidebarOpen(false);
     }
   };
@@ -1233,8 +1271,8 @@ function GroupFundAppInner() {
               }
             : view === "new-payment"
               ? {
-                  title: "New Payment",
-                  subtitle: "Record Member Contribution",
+                  title: "Fund Collection",
+                  subtitle: "Monthly Share & Collection Records",
                   onBack: () => goBack("dashboard"),
                 }
               : view === "reports"
@@ -1249,7 +1287,13 @@ function GroupFundAppInner() {
                       subtitle: "1% Monthly Loan Interest",
                       onBack: () => goBack("dashboard"),
                     }
-                  : view === "settings"
+                  : view === "why-join"
+                    ? {
+                        title: "Why Join CTTC FUNDS?",
+                        subtitle: "Together We Grow, Together We Prosper.",
+                        onBack: () => goBack("dashboard"),
+                      }
+                    : view === "settings"
                     ? {
                         title: "Settings",
                         subtitle: "Group Configuration & Alerts",
@@ -1335,7 +1379,18 @@ function GroupFundAppInner() {
                         { label: "Reports" },
                       ],
                     }
-                  : view === "settings"
+                  : view === "why-join"
+                    ? {
+                        title: "Why Join CTTC FUNDS?",
+                        breadcrumbs: [
+                          {
+                            label: "CTTC FUNDS",
+                            onClick: () => openView("dashboard"),
+                          },
+                          { label: "Why Join?" },
+                        ],
+                      }
+                    : view === "settings"
                     ? {
                         title: "Settings",
                         breadcrumbs: [
@@ -1495,17 +1550,25 @@ function GroupFundAppInner() {
               />
             )}
 
-            {view === "new-payment" && (
-              <DesktopFundCollectionView
-                key={activeMonthIndex}
-                members={sortedMembers}
-                activeMonthIndex={activeMonthIndex}
-                loans={loans}
-                transactions={transactions}
-                onAddPayment={handleAddPayment}
-                onDeleteTransaction={handleDeleteTransaction}
-              />
-            )}
+            {view === "new-payment" &&
+              (isAdmin ? (
+                <DesktopFundCollectionView
+                  key={activeMonthIndex}
+                  members={sortedMembers}
+                  activeMonthIndex={activeMonthIndex}
+                  loans={loans}
+                  transactions={transactions}
+                  onAddPayment={handleAddPayment}
+                  onDeleteTransaction={handleDeleteTransaction}
+                />
+              ) : (
+                <PublicFundCollectionView
+                  members={sortedMembers}
+                  loans={loans}
+                  transactions={transactions}
+                  onSelectMember={(id) => openMemberDetails(id, "new-payment")}
+                />
+              ))}
 
             {view === "transactions" && (
               <DesktopTransactionsView
@@ -1571,8 +1634,21 @@ function GroupFundAppInner() {
               />
             )}
 
+            {view === "why-join" && (
+              <WhyJoinView onViewDashboard={() => openView("dashboard")} />
+            )}
+
             {view === "settings" && <DesktopSettingsView />}
           </main>
+
+          {view !== "why-join" && (
+            <footer className="border-t border-slate-200 bg-white px-6 py-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+              <span>
+                <strong className="text-slate-700">CTTC FUNDS</strong> &bull;
+                Together We Grow, Together We Prosper.
+              </span>
+            </footer>
+          )}
         </div>
       </div>
 
@@ -1699,7 +1775,7 @@ function GroupFundAppInner() {
             </button>
           )}
 
-          {view === "members" && (
+          {isAdmin && view === "members" && (
             <button
               type="button"
               onClick={() => requireAdmin(() => setAddMemberModalOpen(true))}
@@ -1709,7 +1785,7 @@ function GroupFundAppInner() {
             </button>
           )}
 
-          {view === "loan" && (
+          {isAdmin && view === "loan" && (
             <button
               type="button"
               onClick={() => requireAdmin(() => openView("create-loan"))}
@@ -1744,7 +1820,8 @@ function GroupFundAppInner() {
           activeLoansCount={activeLoansCount}
           memberCount={members.length}
           onNavigate={navigateTo}
-          onClose={closeMobileSidebar}
+          onClose={() => closeMobileSidebar(false)}
+          onCloseForModal={() => closeMobileSidebar(true)}
         />
 
         <div className="flex-1 min-w-0">
@@ -1829,18 +1906,26 @@ function GroupFundAppInner() {
             />
           )}
 
-          {view === "new-payment" && (
-            <NewPaymentView
-              key={activeMonthIndex}
-              members={sortedMembers}
-              activeMonthIndex={activeMonthIndex}
-              loans={loans}
-              transactions={transactions}
-              onBack={() => goBack("dashboard")}
-              onAddPayment={handleAddPayment}
-              onViewTransactions={() => openView("transactions")}
-            />
-          )}
+          {view === "new-payment" &&
+            (isAdmin ? (
+              <NewPaymentView
+                key={activeMonthIndex}
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                loans={loans}
+                transactions={transactions}
+                onBack={() => goBack("dashboard")}
+                onAddPayment={handleAddPayment}
+                onViewTransactions={() => openView("transactions")}
+              />
+            ) : (
+              <PublicFundCollectionView
+                members={sortedMembers}
+                loans={loans}
+                transactions={transactions}
+                onSelectMember={(id) => openMemberDetails(id, "new-payment")}
+              />
+            ))}
 
           {view === "transactions" && (
             <TransactionsView
@@ -1859,6 +1944,10 @@ function GroupFundAppInner() {
               transactions={transactions}
               loans={loans}
             />
+          )}
+
+          {view === "why-join" && (
+            <WhyJoinView onViewDashboard={() => openView("dashboard")} />
           )}
 
           {view === "settings" && <SettingsView />}

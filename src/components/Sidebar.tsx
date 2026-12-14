@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, type ReactNode } from "react";
+import { usePermissions } from "@/lib/permissions";
 import {
   CommunityEmblem,
   GroupUsersIcon,
+  HandshakeIcon,
   LoanWalletIcon,
   ReportsBarIcon,
-  SettingsGearIcon,
+  ShieldLockIcon,
   TransactionsIcon,
 } from "./Icons";
 
@@ -18,6 +20,7 @@ export type AppView =
   | "interest"
   | "transactions"
   | "reports"
+  | "why-join"
   | "settings"
   | "new-payment";
 
@@ -29,10 +32,11 @@ interface SidebarProps {
   memberCount?: number;
   onNavigate: (view: AppView) => void;
   onClose: () => void;
+  onCloseForModal?: () => void;
 }
 
 interface NavItem {
-  id: Exclude<AppView, "new-payment" | "create-loan" | "interest">;
+  id: Exclude<AppView, "new-payment" | "create-loan" | "interest" | "settings">;
   label: string;
   subtitle: string;
   badgeClass: string;
@@ -80,11 +84,11 @@ const NAV_ITEMS: NavItem[] = [
     icon: <ReportsBarIcon className="w-4 h-4 fill-current" />,
   },
   {
-    id: "settings",
-    label: "Settings",
-    subtitle: "Cycle & alert preferences",
-    badgeClass: "from-[#22d3ee] to-[#0891b2]",
-    icon: <SettingsGearIcon className="w-4 h-4 fill-current" />,
+    id: "why-join",
+    label: "Why Join CTTC?",
+    subtitle: "Membership Prospectus & Benefits",
+    badgeClass: "from-[#16a34a] to-[#0d9488]",
+    icon: <HandshakeIcon className="w-4 h-4" />,
   },
 ];
 
@@ -95,6 +99,7 @@ function SidebarNavContent({
   memberCount,
   onNavigate,
   onClose,
+  onCloseForModal,
   showMobileHeader,
 }: {
   activeView: AppView;
@@ -103,8 +108,10 @@ function SidebarNavContent({
   memberCount: number;
   onNavigate: (view: AppView) => void;
   onClose: () => void;
+  onCloseForModal?: () => void;
   showMobileHeader?: boolean;
 }) {
+  const { openAdminAuthorization } = usePermissions();
   return (
     <div className="flex flex-col h-full bg-white text-slate-800 border-r border-blue-200/90 select-none">
       {showMobileHeader && (
@@ -221,6 +228,36 @@ function SidebarNavContent({
             </button>
           );
         })}
+
+        <div className="pt-3 mt-2 border-t border-blue-100">
+          {!isCollapsed && (
+            <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Admin
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              (onCloseForModal ?? onClose)();
+              openAdminAuthorization();
+            }}
+            className="w-full group flex items-center gap-3 px-2.5 py-2 rounded-2xl text-left text-slate-700 hover:bg-blue-50/80 border border-transparent hover:border-blue-200 transition-all cursor-pointer"
+          >
+            <span className="w-9 h-9 rounded-xl bg-gradient-to-b from-slate-700 to-slate-900 text-white flex items-center justify-center shrink-0 shadow-xs">
+              <ShieldLockIcon className="w-4 h-4" />
+            </span>
+            {!isCollapsed && (
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-bold tracking-tight truncate">
+                  Admin Login
+                </div>
+                <div className="text-[10px] font-medium text-slate-500 truncate">
+                  Authorized Management Panel
+                </div>
+              </div>
+            )}
+          </button>
+        </div>
       </nav>
 
       {!isCollapsed && (
@@ -247,6 +284,7 @@ export function Sidebar({
   memberCount = 0,
   onNavigate,
   onClose,
+  onCloseForModal,
 }: SidebarProps) {
   useEffect(() => {
     if (!isOpen) return;
@@ -272,6 +310,7 @@ export function Sidebar({
           memberCount={memberCount}
           onNavigate={onNavigate}
           onClose={onClose}
+          onCloseForModal={onCloseForModal}
         />
       </aside>
 
@@ -301,6 +340,7 @@ export function Sidebar({
             memberCount={memberCount}
             onNavigate={onNavigate}
             onClose={onClose}
+            onCloseForModal={onCloseForModal}
             showMobileHeader
           />
         </aside>

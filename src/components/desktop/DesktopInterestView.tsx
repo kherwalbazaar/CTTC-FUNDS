@@ -35,7 +35,7 @@ export function DesktopInterestView({
   onRecordLoanMonthlyPayment,
   onOpenMemberDetails,
 }: DesktopInterestViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Active" | "Settled">(
     "all"
@@ -156,46 +156,50 @@ export function DesktopInterestView({
           </span>
         ),
     },
-    {
-      key: "action",
-      header: "Action",
-      align: "right",
-      render: (l) => {
-        const alreadyPaid = transactions.some(
-          (t) =>
-            t.kind === "share" &&
-            t.memberId === l.memberId &&
-            t.monthIndex === activeMonthIndex
-        );
-        const canRecord =
-          l.status === "Active" &&
-          activeMonthIndex > l.issueMonthIndex &&
-          !alreadyPaid;
+    ...(isAdmin
+      ? [
+          {
+            key: "action",
+            header: "Action",
+            align: "right" as const,
+            render: (l: Loan) => {
+              const alreadyPaid = transactions.some(
+                (t) =>
+                  t.kind === "share" &&
+                  t.memberId === l.memberId &&
+                  t.monthIndex === activeMonthIndex
+              );
+              const canRecord =
+                l.status === "Active" &&
+                activeMonthIndex > l.issueMonthIndex &&
+                !alreadyPaid;
 
-        return l.status === "Active" ? (
-          <button
-            type="button"
-            disabled={!canRecord}
-            onClick={() =>
-              requireAdmin(() =>
-                onRecordLoanMonthlyPayment({
-                  loanId: l.id,
-                  monthIndex: activeMonthIndex,
-                  method: l.method,
-                })
-              )
-            }
-            className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-          >
-            {alreadyPaid
-              ? `Paid (${activeMonthLabel})`
-              : `Collect (${activeMonthLabel})`}
-          </button>
-        ) : (
-          <span className="text-[11px] text-slate-400">Completed</span>
-        );
-      },
-    },
+              return l.status === "Active" ? (
+                <button
+                  type="button"
+                  disabled={!canRecord}
+                  onClick={() =>
+                    requireAdmin(() =>
+                      onRecordLoanMonthlyPayment({
+                        loanId: l.id,
+                        monthIndex: activeMonthIndex,
+                        method: l.method,
+                      })
+                    )
+                  }
+                  className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                >
+                  {alreadyPaid
+                    ? `Paid (${activeMonthLabel})`
+                    : `Collect (${activeMonthLabel})`}
+                </button>
+              ) : (
+                <span className="text-[11px] text-slate-400">Completed</span>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const totalMembersCount = members.length;

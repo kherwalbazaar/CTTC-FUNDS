@@ -47,7 +47,7 @@ export interface Loan {
   monthlyInterest: number;
   method: PaymentMethod;
   note: string;
-  status: "Active" | "Settled";
+  status: "Active" | "Settled" | "Pending Approval" | "Rejected";
   monthsInterestPaid: number;
   interestPaidTotal: number;
   paidInterestMonths: number[];

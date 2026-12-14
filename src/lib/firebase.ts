@@ -55,22 +55,24 @@ export class ApiRequestError extends Error {
   }
 }
 
-export interface AdminSessionGrant {
-  token: string;
-  expiresAt: number;
+export interface AdminSessionInfo {
+  authenticated: boolean;
+  loginId?: string;
+  displayName?: string;
+  role?: "Super Admin" | "Admin";
+  expiresAt?: number;
 }
 
-async function postJson<T>(
+async function requestJson<T>(
   url: string,
-  payload: unknown,
+  options: RequestInit,
   unavailableMessage: string
 ): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
+      credentials: "same-origin",
+      ...options,
     });
   } catch {
     throw new Error(unavailableMessage);
@@ -100,48 +102,55 @@ async function postJson<T>(
   return body as T;
 }
 
-export async function authorizeAdminSession(
-  pin: string
-): Promise<AdminSessionGrant> {
-  const result = await postJson<Partial<AdminSessionGrant>>(
-    "/api/admin/authorize",
-    { pin },
-    "Unable to verify PIN. Please try again."
-  );
-  if (
-    typeof result.token !== "string" ||
-    !result.token ||
-    typeof result.expiresAt !== "number"
-  ) {
-    throw new Error("Unable to verify PIN. Please try again.");
-  }
-  return { token: result.token, expiresAt: result.expiresAt };
-}
-
-export async function revokeAdminSession(sessionToken: string): Promise<void> {
-  try {
-    await fetch("/api/admin/revoke", {
+export async function loginAdminWithCredentials(
+  loginId: string,
+  password: string
+): Promise<AdminSessionInfo> {
+  return requestJson<AdminSessionInfo>(
+    "/api/admin/login",
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sessionToken }),
+      body: JSON.stringify({ loginId, password }),
+    },
+    "Unable to sign in. Please try again."
+  );
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  try {
+    await fetch("/api/admin/logout", {
+      method: "POST",
+      credentials: "same-origin",
     });
   } catch {
-    // Best-effort server revocation when locking Admin Mode
+    // Best-effort server logout
   }
+}
+
+export async function fetchAdminSession(): Promise<AdminSessionInfo> {
+  return requestJson<AdminSessionInfo>(
+    "/api/admin/session",
+    { method: "GET" },
+    "Unable to check admin session."
+  );
 }
 
 export async function saveGroupFundState(
   state: GroupFundPersistedState,
-  auth: { sessionToken?: string; pin?: string },
+  auth: { sessionToken?: string },
   expectedUpdatedAt: number | null
 ): Promise<number> {
-  const result = await postJson<{ updatedAt?: unknown }>(
+  const result = await requestJson<{ updatedAt?: unknown }>(
     "/api/group-fund/save",
     {
-      state,
-      sessionToken: auth.sessionToken,
-      pin: auth.pin,
-      expectedUpdatedAt,
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        state,
+        sessionToken: auth.sessionToken,
+        expectedUpdatedAt,
+      }),
     },
     "Unable to save changes. Please try again."
   );

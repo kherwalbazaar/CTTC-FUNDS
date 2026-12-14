@@ -39,7 +39,7 @@ export function DesktopTopBar({
   onNavigate,
   onOpenMemberDetails,
 }: DesktopTopBarProps) {
-  const { isAdmin, openAdminAuthorization, lockAdminMode } = usePermissions();
+  const { isAdmin, lockAdminMode, openAdminAuthorization } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -374,10 +374,10 @@ export function DesktopTopBar({
           <button
             type="button"
             onClick={openAdminAuthorization}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-semibold text-white transition cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/15 hover:bg-white/25 px-3 py-1.5 text-xs font-semibold text-white transition whitespace-nowrap cursor-pointer"
           >
             <span className="w-2 h-2 rounded-full bg-white/75 shrink-0" />
-            <span>Read-Only</span>
+            <span>Public Read-Only</span>
           </button>
         )}
 
@@ -406,7 +406,7 @@ export function DesktopTopBar({
                 <div className="text-[11px] text-slate-500 mt-0.5">
                   {isAdmin
                     ? "Create, edit, and delete unlocked"
-                    : "PIN required for modifications"}
+                    : "Sign in at Admin Panel to manage"}
                 </div>
               </div>
               <div className="p-1.5 space-y-0.5">
@@ -419,7 +419,7 @@ export function DesktopTopBar({
                     }}
                     className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-700 cursor-pointer"
                   >
-                    Lock Admin Mode
+                    Sign Out Admin
                   </button>
                 ) : (
                   <button
@@ -428,9 +428,9 @@ export function DesktopTopBar({
                       setAccountOpen(false);
                       openAdminAuthorization();
                     }}
-                    className="w-full text-left px-3 py-2 rounded-lg hover:bg-blue-50 font-medium text-blue-700 cursor-pointer"
+                    className="block w-full text-left px-3 py-2 rounded-lg hover:bg-blue-50 font-medium text-blue-700 cursor-pointer"
                   >
-                    Unlock Admin Access
+                    Admin Login
                   </button>
                 )}
                 <button
@@ -447,11 +447,11 @@ export function DesktopTopBar({
                   type="button"
                   onClick={() => {
                     setAccountOpen(false);
-                    onNavigate("settings");
+                    onNavigate("why-join");
                   }}
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 font-medium text-slate-700 cursor-pointer"
                 >
-                  Group Settings
+                  Why Join CTTC?
                 </button>
               </div>
             </div>

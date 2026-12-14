@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 360" fill="none" role="img" aria-label="Financial Transparency and Audit Trust Illustration">
+  <rect width="560" height="360" rx="20" fill="#eef5ff" />
+  <circle cx="468" cy="280" r="64" fill="#bbf7d0" opacity="0.55" />
+
+  <!-- Document Folder Layers -->
+  <rect x="86" y="64" width="290" height="232" rx="16" fill="#dbeafe" />
+  <rect x="106" y="50" width="290" height="232" rx="16" fill="#ffffff" stroke="#93c5fd" stroke-width="2" />
+  <rect x="130" y="78" width="132" height="14" rx="7" fill="#0a2c7a" />
+  <rect x="130" y="106" width="220" height="10" rx="5" fill="#cbd5e1" />
+
+  <rect x="130" y="136" width="242" height="32" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+  <circle cx="150" cy="152" r="8" fill="#16a34a" />
+  <path d="M146 152 l3 3 l5-6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="168" y="148" width="128" height="8" rx="4" fill="#334155" />
+
+  <rect x="130" y="178" width="242" height="32" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+  <circle cx="150" cy="194" r="8" fill="#16a34a" />
+  <path d="M146 194 l3 3 l5-6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="168" y="190" width="150" height="8" rx="4" fill="#334155" />
+
+  <rect x="130" y="220" width="242" height="32" rx="8" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5" />
+  <circle cx="150" cy="236" r="8" fill="#1e73f0" />
+  <path d="M146 236 l3 3 l5-6" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+  <rect x="168" y="232" width="110" height="8" rx="4" fill="#334155" />
+
+  <!-- Verification Shield & Magnifier -->
+  <g transform="translate(340, 118)">
+    <path d="M84 12 L144 36 V84 C144 124 118 156 84 170 C50 156 24 124 24 84 V36 L84 12 Z" fill="#1e73f0" stroke="#ffffff" stroke-width="6" />
+    <path d="M62 88 L79 105 L110 71" stroke="#ffffff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

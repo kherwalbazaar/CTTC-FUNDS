@@ -1,4 +1,4 @@
-const CACHE_NAME = "cttc-funds-shell-v1";
+const CACHE_NAME = "cttc-funds-shell-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -15,7 +15,9 @@ self.addEventListener("install", (event) => {
         html.matchAll(/(?:src|href)="([^"]*\/_next\/static\/[^"]+)"/g),
         (match) => new URL(match[1], self.location.origin).href
       );
-      await Promise.all(assets.map((asset) => cache.add(asset)));
+      await Promise.all(
+        assets.map((asset) => cache.add(asset).catch(() => undefined))
+      );
       await cache.addAll([
         "/manifest.webmanifest",
         "/icons/cttc-funds-192.png",
@@ -50,6 +52,9 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
   if (request.mode === "navigate") {
+    if (url.pathname.startsWith("/admin")) {
+      return;
+    }
     event.respondWith(
       (async () => {
         try {

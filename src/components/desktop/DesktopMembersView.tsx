@@ -364,13 +364,15 @@ export function DesktopMembersView({
           </div>
         }
         toolbarExtra={
-          <button
-            type="button"
-            onClick={() => requireAdmin(onOpenAddModal)}
-            className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
-          >
-            + Add Member
-          </button>
+          isAdmin ? (
+            <button
+              type="button"
+              onClick={() => requireAdmin(onOpenAddModal)}
+              className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
+            >
+              + Add Member
+            </button>
+          ) : undefined
         }
       />
 

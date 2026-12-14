@@ -125,13 +125,15 @@ export function TransactionsView({
             />
           </div>
 
-          <button
-            type="button"
-            onClick={() => requireAdmin(onNewPayment)}
-            className="bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold px-4 py-2.5 rounded-full shadow-sm transition cursor-pointer"
-          >
-            + New Payment
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => requireAdmin(onNewPayment)}
+              className="bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold px-4 py-2.5 rounded-full shadow-sm transition cursor-pointer"
+            >
+              + New Payment
+            </button>
+          )}
         </div>
 
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">

@@ -36,6 +36,8 @@ interface DesktopLoansViewProps {
     note: string;
   }) => void;
   onDeleteLoan: (loanId: string) => void;
+  onApproveLoan?: (loanId: string) => void;
+  onRejectLoan?: (loanId: string) => void;
 }
 
 export function DesktopLoansView({
@@ -48,12 +50,14 @@ export function DesktopLoansView({
   onSettleLoan,
   onUpdateLoan,
   onDeleteLoan,
+  onApproveLoan,
+  onRejectLoan,
 }: DesktopLoansViewProps) {
   const { isAdmin, requireAdmin } = usePermissions();
   const metrics = computeFundMetrics(transactions, loans);
-  const [statusFilter, setStatusFilter] = useState<"Active" | "Settled" | "All">(
-    "All"
-  );
+  const [statusFilter, setStatusFilter] = useState<
+    "Active" | "Settled" | "All" | "Pending Approval" | "Rejected"
+  >("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [editPrincipal, setEditPrincipal] = useState("");
@@ -77,6 +81,9 @@ export function DesktopLoansView({
 
   const activeCount = loans.filter((l) => l.status === "Active").length;
   const settledCount = loans.filter((l) => l.status === "Settled").length;
+  const pendingCount = loans.filter(
+    (l) => l.status === "Pending Approval"
+  ).length;
   const totalLoanAmount = loans.reduce((sum, l) => sum + l.principal, 0);
   const totalBorrowersCount = new Set(loans.map((l) => l.memberId)).size;
   const availableCash =
@@ -189,6 +196,14 @@ export function DesktopLoansView({
           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
             Active
           </span>
+        ) : l.status === "Pending Approval" ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-300 text-[11px] font-semibold">
+            Pending Approval
+          </span>
+        ) : l.status === "Rejected" ? (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-red-50 text-red-700 border border-red-200 text-[11px] font-semibold">
+            Rejected
+          </span>
         ) : (
           <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
             Settled
@@ -217,6 +232,33 @@ export function DesktopLoansView({
 
               return (
                 <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                  {l.status === "Pending Approval" &&
+                    (onApproveLoan || onRejectLoan) && (
+                      <>
+                        {onApproveLoan && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              requireAdmin(() => onApproveLoan(l.id))
+                            }
+                            className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer whitespace-nowrap"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {onRejectLoan && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              requireAdmin(() => onRejectLoan(l.id))
+                            }
+                            className="rounded-md border border-red-200 bg-red-50 hover:bg-red-100 px-2.5 py-1 text-[11px] font-semibold text-red-700 cursor-pointer whitespace-nowrap"
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </>
+                    )}
                   {l.status === "Active" && (
                     <>
                       <button
@@ -333,10 +375,18 @@ export function DesktopLoansView({
           <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
             {(
               [
-                { id: "All", label: `All (${loans.length})` },
-                { id: "Settled", label: `Settled (${settledCount})` },
-                { id: "Active", label: `Active (${activeCount})` },
-              ] as const
+                { id: "All" as const, label: `All (${loans.length})` },
+                { id: "Settled" as const, label: `Settled (${settledCount})` },
+                { id: "Active" as const, label: `Active (${activeCount})` },
+                ...(pendingCount > 0
+                  ? [
+                      {
+                        id: "Pending Approval" as const,
+                        label: `Pending (${pendingCount})`,
+                      },
+                    ]
+                  : []),
+              ]
             ).map((opt) => (
               <button
                 key={opt.id}
@@ -354,13 +404,15 @@ export function DesktopLoansView({
           </div>
         }
         toolbarExtra={
-          <button
-            type="button"
-            onClick={() => requireAdmin(onRequestCreateLoan)}
-            className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
-          >
-            + Create Loan
-          </button>
+          isAdmin ? (
+            <button
+              type="button"
+              onClick={() => requireAdmin(onRequestCreateLoan)}
+              className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2 shadow-2xs transition cursor-pointer"
+            >
+              + Create Loan
+            </button>
+          ) : undefined
         }
       />
 

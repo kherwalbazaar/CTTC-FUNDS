@@ -1,8 +1,7 @@
 import {
   ApiError,
-  getClientIp,
-  requireValidAdminSession,
-  requireValidPin,
+  logAdminActivity,
+  requireAdminFromRequest,
   saveGroupFundTransaction,
   ServerConfigError,
 } from "@/lib/server-admin";
@@ -12,25 +11,20 @@ export async function POST(request: Request) {
     const body = (await request.json().catch(() => ({}))) as {
       state?: unknown;
       sessionToken?: unknown;
-      pin?: unknown;
       expectedUpdatedAt?: unknown;
     };
 
-    if (
-      typeof body.sessionToken === "string" &&
-      body.sessionToken.length > 0
-    ) {
-      await requireValidAdminSession(body.sessionToken);
-    } else if (typeof body.pin === "string" && body.pin.length > 0) {
-      await requireValidPin(body.pin, getClientIp(request));
-    } else {
-      throw new ApiError(401, "Admin authorization required.");
-    }
-
+    const session = await requireAdminFromRequest(body.sessionToken);
     const updatedAt = await saveGroupFundTransaction(
       body.state,
       body.expectedUpdatedAt ?? null
     );
+    await logAdminActivity({
+      loginId: session.loginId,
+      action: "save_fund_state",
+      summary: "Updated group fund records",
+    });
+
     return Response.json({ updatedAt }, { status: 200 });
   } catch (error) {
     if (error instanceof ApiError) {

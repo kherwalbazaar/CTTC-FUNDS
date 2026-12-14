@@ -2,12 +2,14 @@
 
 import type { ReactNode } from "react";
 import type { AppView } from "@/components/Sidebar";
+import { usePermissions } from "@/lib/permissions";
 import {
   CommunityEmblem,
   GroupUsersIcon,
+  HandshakeIcon,
   LoanWalletIcon,
   ReportsBarIcon,
-  SettingsGearIcon,
+  ShieldLockIcon,
   TransactionsIcon,
 } from "@/components/Icons";
 
@@ -35,6 +37,7 @@ export function DesktopSidebar({
   activeLoansCount,
   memberCount,
 }: DesktopSidebarProps) {
+  const { openAdminAuthorization } = usePermissions();
   const navItems: DesktopNavItem[] = [
     {
       id: "dashboard",
@@ -104,9 +107,9 @@ export function DesktopSidebar({
       icon: <ReportsBarIcon className="w-4 h-4 fill-current" />,
     },
     {
-      id: "settings",
-      label: "Settings",
-      icon: <SettingsGearIcon className="w-4 h-4 fill-current" />,
+      id: "why-join",
+      label: "Why Join CTTC?",
+      icon: <HandshakeIcon className="w-4 h-4" />,
     },
   ];
 
@@ -208,7 +211,7 @@ export function DesktopSidebar({
       >
         {!isCollapsed && (
           <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-            Workspace
+            Public
           </div>
         )}
         {navItems.map((item) => {
@@ -253,6 +256,31 @@ export function DesktopSidebar({
             </button>
           );
         })}
+
+        <div className="pt-4 mt-3 border-t border-slate-200">
+          {!isCollapsed && (
+            <div className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Admin
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={openAdminAuthorization}
+            title={isCollapsed ? "Admin Login" : undefined}
+            className={`w-full flex items-center ${
+              isCollapsed ? "justify-center px-2" : "justify-between px-3"
+            } py-2.5 rounded-lg text-[13px] font-medium text-slate-700 hover:bg-blue-50/70 hover:text-blue-700 border border-transparent hover:border-blue-200/80 transition cursor-pointer`}
+          >
+            <span className="flex items-center gap-2.5 min-w-0">
+              <span className="shrink-0 text-slate-500">
+                <ShieldLockIcon className="w-4 h-4" />
+              </span>
+              {!isCollapsed && (
+                <span className="truncate">Admin Login</span>
+              )}
+            </span>
+          </button>
+        </div>
       </nav>
 
       {/* Cycle Footer */}

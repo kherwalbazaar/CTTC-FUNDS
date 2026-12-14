@@ -89,7 +89,7 @@ export function DesktopDashboardView({
   onNavigate,
   onOpenMemberDetails,
 }: DesktopDashboardViewProps) {
-  const { requireAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const summary = buildLoanDistributionSummary(transactions, loans);
   const monthlySeries = buildMonthlyCollectionSeries(members, transactions);
   const recentTransactions = transactions.slice(0, 6);
@@ -233,13 +233,15 @@ export function DesktopDashboardView({
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => requireAdmin(() => onNavigate("new-payment"))}
-                className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 transition cursor-pointer"
-              >
-                + Record Collection
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => requireAdmin(() => onNavigate("new-payment"))}
+                  className="rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3 py-1.5 transition cursor-pointer"
+                >
+                  + Record Collection
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onNavigate("transactions")}
