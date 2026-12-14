@@ -18,14 +18,17 @@ interface NewPaymentViewProps {
   loans: Loan[];
   transactions: Transaction[];
   onBack: () => void;
-  onAddPayment: (payload: {
-    memberId: number;
-    monthIndex: number;
-    shareAmount: number;
-    interestAmount: number;
-    method: PaymentMethod;
-    note: string;
-  }) => void;
+  onAddPayment: (
+    payload: {
+      memberId: number;
+      monthIndex: number;
+      shareAmount: number;
+      interestAmount: number;
+      method: PaymentMethod;
+      note: string;
+    },
+    onSaved?: () => void
+  ) => void;
   onViewTransactions: () => void;
 }
 
@@ -60,7 +63,7 @@ export function NewPaymentView({
       transaction.monthIndex === monthIndex
   );
   const [customShare, setCustomShare] = useState<string>(
-    String(selectedMember.amount)
+    String(selectedMember?.amount ?? "")
   );
 
   const handleMemberChange = (nextId: number) => {
@@ -77,24 +80,33 @@ export function NewPaymentView({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (!selectedMember) return;
     if (!Number.isFinite(numericShare) || numericShare <= 0) return;
     if (alreadyPaid) return;
 
-    onAddPayment({
-      memberId,
-      monthIndex,
-      shareAmount: numericShare,
-      interestAmount: interestDue,
-      method,
-      note:
-        note.trim() ||
-        (interestDue > 0
-          ? "Monthly share + 1% loan interest"
-          : "Monthly share settled"),
-    });
+    const targetMemberName = selectedMember.name;
+    const recordedAmount = totalPayable;
+    const targetMonthShort = getCycleMonth(monthIndex).short;
+    const paymentMethod = method;
 
-    setSubmittedInfo(
-      `Recorded ${formatINR(totalPayable)} (${getCycleMonth(monthIndex).short}) via ${method} for ${selectedMember.name}.`
+    onAddPayment(
+      {
+        memberId,
+        monthIndex,
+        shareAmount: numericShare,
+        interestAmount: interestDue,
+        method,
+        note:
+          note.trim() ||
+          (interestDue > 0
+            ? "Monthly share + 1% loan interest"
+            : "Monthly share settled"),
+      },
+      () => {
+        setSubmittedInfo(
+          `Recorded ${formatINR(recordedAmount)} (${targetMonthShort}) via ${paymentMethod} for ${targetMemberName}.`
+        );
+      }
     );
   };
 

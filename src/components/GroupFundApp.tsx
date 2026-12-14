@@ -8,6 +8,7 @@ import {
   computeFundMetrics,
   computeMonthlyInterest,
   getCycleMonth,
+  getMemberBillingForMonth,
   getMemberInterestDueForMonth,
   type Loan,
   type Member,
@@ -18,138 +19,373 @@ import {
   initFirebaseAnalytics,
   saveGroupFundState,
   subscribeGroupFundState,
+  type GroupFundPersistedState,
 } from "@/lib/firebase";
+import {
+  cacheGroupFundData,
+  completeQueuedGroupFundWrite,
+  loadLocalGroupFundData,
+  queueGroupFundWrite,
+  type PendingGroupFundWrite,
+} from "@/lib/local-store";
+import { PermissionProvider, usePermissions } from "@/lib/permissions";
+import { CreateLoanView, type CreateLoanPayload } from "./CreateLoanView";
 import { DashboardView } from "./DashboardView";
 import { CommunityEmblem, HamburgerIcon } from "./Icons";
 import { LoanView } from "./LoanView";
 import { MemberDetailsView } from "./MemberDetailsView";
 import { MembersListView } from "./MembersListView";
-import { NewPaymentPasswordModal } from "./NewPaymentPasswordModal";
 import { NewPaymentView } from "./NewPaymentView";
 import { ReportsView } from "./ReportsView";
 import { SettingsView } from "./SettingsView";
 import { Sidebar, type AppView } from "./Sidebar";
 import { TransactionsView } from "./TransactionsView";
 
+async function syncStateToCloudAndCache(
+  state: GroupFundPersistedState,
+  sessionToken: string,
+  expectedUpdatedAt: number | null,
+  hasQueuedWrite: boolean
+): Promise<{ newVersion: number; syncedAt: number }> {
+  const newVersion = await saveGroupFundState(
+    state,
+    { sessionToken },
+    expectedUpdatedAt
+  );
+  const syncedAt = Date.now();
+  const cached = {
+    state,
+    updatedAt: newVersion,
+    lastSyncedAt: syncedAt,
+  };
+  if (hasQueuedWrite) {
+    await completeQueuedGroupFundWrite(cached);
+  } else {
+    await cacheGroupFundData(cached);
+  }
+  return { newVersion, syncedAt };
+}
+
+function isAuthError(error: unknown): boolean {
+  if (error && typeof error === "object" && "code" in error) {
+    const code = (error as { code?: unknown }).code;
+    if (code === "functions/permission-denied") return true;
+  }
+  const msg = error instanceof Error ? error.message.toLowerCase() : "";
+  return (
+    msg.includes("admin authorization") ||
+    msg.includes("admin session") ||
+    msg.includes("incorrect security pin")
+  );
+}
+
 export function GroupFundApp() {
-  const [dataStatus, setDataStatus] = useState<
-    "loading" | "ready" | "empty" | "error"
-  >("loading");
+  return (
+    <PermissionProvider>
+      <GroupFundAppInner />
+    </PermissionProvider>
+  );
+}
+
+function GroupFundAppInner() {
+  const {
+    isAdmin,
+    requireAdmin,
+    lockAdminMode,
+    invalidateAdminSession,
+  } = usePermissions();
+
   const [dataError, setDataError] = useState("");
   const [saveError, setSaveError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const saveInProgress = useRef(false);
-  const [pendingWriteState, setPendingWriteState] = useState<{
-    members: Member[];
-    loans: Loan[];
-    transactions: Transaction[];
-  } | null>(null);
-  const [showPinModal, setShowPinModal] = useState(false);
   const [remoteUpdatedAt, setRemoteUpdatedAt] = useState<number | null>(null);
+  const [queuedWrite, setQueuedWrite] = useState<PendingGroupFundWrite | null>(
+    null
+  );
+  const [hasSyncConflict, setHasSyncConflict] = useState(false);
+  const [isOnline, setIsOnline] = useState(true);
+  const queuedWriteRef = useRef<PendingGroupFundWrite | null>(null);
+  const lastSyncedAtRef = useRef<number | null>(null);
   const [view, setView] = useState<AppView | "member-details">("dashboard");
   const [memberReturnView, setMemberReturnView] = useState<AppView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [createLoanModalOpen, setCreateLoanModalOpen] = useState(false);
   const [addMemberModalOpen, setAddMemberModalOpen] = useState(false);
-  const [activeMonthIndex, setActiveMonthIndex] = useState(
-    DEFAULT_ACTIVE_MONTH_INDEX
-  );
+  const activeMonthIndex = DEFAULT_ACTIVE_MONTH_INDEX;
   const [members, setMembers] = useState<Member[]>([]);
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [selectedMemberId, setSelectedMemberId] = useState<number>(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
+  const [isEmpty, setIsEmpty] = useState(false);
 
   useEffect(() => {
     void initFirebaseAnalytics();
-    return subscribeGroupFundState(
-      (remote) => {
-        if (!remote) {
-          setMembers([]);
-          setLoans([]);
-          setTransactions([]);
-          setRemoteUpdatedAt(null);
-          setDataStatus("empty");
-          return;
+    let cancelled = false;
+    let unsubscribe = () => {};
+
+    void loadLocalGroupFundData()
+      .then(({ cached, pending }) => {
+        if (cancelled) return;
+        const hasCachedData = cached !== null;
+        if (cached) {
+          setMembers(cached.state.members);
+          setLoans(cached.state.loans);
+          setTransactions(cached.state.transactions);
+          setRemoteUpdatedAt(cached.updatedAt);
+          lastSyncedAtRef.current = cached.lastSyncedAt;
+          setIsEmpty(false);
         }
-        setMembers(remote.members);
-        setLoans(remote.loans);
-        setTransactions(remote.transactions);
-        setRemoteUpdatedAt(remote.updatedAt ?? null);
-        setDataError("");
-        setDataStatus("ready");
-      },
-      (error) => {
-        setDataError(error.message);
-        setDataStatus("error");
-      }
-    );
+        if (pending) {
+          queuedWriteRef.current = pending;
+          setQueuedWrite(pending);
+          setMembers(pending.state.members);
+          setLoans(pending.state.loans);
+          setTransactions(pending.state.transactions);
+          setIsEmpty(false);
+        }
+
+        unsubscribe = subscribeGroupFundState(
+          (remote, isFromCache) => {
+            const queued = queuedWriteRef.current;
+            if (queued) {
+              if (
+                !isFromCache &&
+                (remote?.updatedAt ?? null) !== queued.expectedUpdatedAt
+              ) {
+                setHasSyncConflict(true);
+                setDataError(
+                  "Cloud data changed while offline. Your queued changes are stored locally and were not uploaded."
+                );
+              }
+              return;
+            }
+            if (!remote) {
+              if (!isFromCache && !hasCachedData) setIsEmpty(true);
+              return;
+            }
+
+            setMembers(remote.members);
+            setLoans(remote.loans);
+            setTransactions(remote.transactions);
+            setRemoteUpdatedAt(remote.updatedAt ?? null);
+            setIsEmpty(false);
+            setDataError("");
+            const syncTime = isFromCache
+              ? lastSyncedAtRef.current
+              : Date.now();
+            if (!isFromCache) {
+              lastSyncedAtRef.current = syncTime;
+            }
+            void cacheGroupFundData({
+              state: remote,
+              updatedAt: remote.updatedAt ?? null,
+              lastSyncedAt: syncTime,
+            }).catch((error: unknown) => {
+              setDataError(
+                error instanceof Error
+                  ? `Cloud data loaded, but the local cache could not be updated: ${error.message}`
+                  : "Cloud data loaded, but the local cache could not be updated."
+              );
+            });
+          },
+          (error) => setDataError(error.message)
+        );
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setDataError(
+            error instanceof Error
+              ? `Unable to read local data: ${error.message}`
+              : "Unable to read local data."
+          );
+          unsubscribe = subscribeGroupFundState(
+            (remote, isFromCache) => {
+              if (!remote || isFromCache) return;
+              setMembers(remote.members);
+              setLoans(remote.loans);
+              setTransactions(remote.transactions);
+              setRemoteUpdatedAt(remote.updatedAt ?? null);
+              setIsEmpty(false);
+            },
+            (syncError) => setDataError(syncError.message)
+          );
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
   }, []);
 
-  const persistGroupFundState = (state: {
-    members: Member[];
-    loans: Loan[];
-    transactions: Transaction[];
-  }) => {
-    if (saveInProgress.current || showPinModal) return;
-    setPendingWriteState(state);
-    setShowPinModal(true);
+  useEffect(() => {
+    const updateOnlineStatus = () => {
+      setIsOnline(navigator.onLine);
+    };
+    updateOnlineStatus();
+    window.addEventListener("online", updateOnlineStatus);
+    window.addEventListener("offline", updateOnlineStatus);
+    return () => {
+      window.removeEventListener("online", updateOnlineStatus);
+      window.removeEventListener("offline", updateOnlineStatus);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!("serviceWorker" in navigator)) return;
+    let active = true;
+    void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(
+      (error: unknown) => {
+        if (!active) return;
+        setDataError(
+          error instanceof Error
+            ? `Offline app caching could not be enabled: ${error.message}`
+            : "Offline app caching could not be enabled."
+        );
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const queueStateOffline = async (
+    state: GroupFundPersistedState,
+    expectedUpdatedAt: number | null,
+    onAfterWrite?: () => void
+  ) => {
+    const pending = { state, expectedUpdatedAt };
+    await queueGroupFundWrite(pending, {
+      state,
+      updatedAt: remoteUpdatedAt,
+      lastSyncedAt: lastSyncedAtRef.current,
+    });
+    queuedWriteRef.current = pending;
+    setQueuedWrite(pending);
+    setMembers(state.members);
+    setLoans(state.loans);
+    setTransactions(state.transactions);
+    setIsEmpty(false);
     setSaveError("");
+    onAfterWrite?.();
   };
 
-  const handlePinSuccess = async (pin: string) => {
-    if (!pendingWriteState || saveInProgress.current) return;
+  const executeCloudSave = async (
+    state: GroupFundPersistedState,
+    sessionToken: string,
+    expectedUpdatedAt: number | null,
+    onAfterWrite?: () => void
+  ) => {
+    if (saveInProgress.current) return;
+
+    if (!navigator.onLine) {
+      await queueStateOffline(state, expectedUpdatedAt, onAfterWrite);
+      return;
+    }
+
+    if (hasSyncConflict) {
+      setSaveError(
+        "Cloud data changed while offline. Your queued changes remain on this device and need to be reviewed before syncing."
+      );
+      return;
+    }
+
     saveInProgress.current = true;
     setIsSaving(true);
     setSaveError("");
     try {
-      const newVersion = await saveGroupFundState(
-        pendingWriteState,
-        pin,
-        remoteUpdatedAt
+      const hadQueuedWrite = Boolean(queuedWriteRef.current);
+      const { newVersion, syncedAt } = await syncStateToCloudAndCache(
+        state,
+        sessionToken,
+        expectedUpdatedAt,
+        hadQueuedWrite
       );
+      if (hadQueuedWrite) {
+        queuedWriteRef.current = null;
+        setQueuedWrite(null);
+        setHasSyncConflict(false);
+      }
       setRemoteUpdatedAt(newVersion);
-      setPendingWriteState(null);
-      setShowPinModal(false);
+      lastSyncedAtRef.current = syncedAt;
+      setMembers(state.members);
+      setLoans(state.loans);
+      setTransactions(state.transactions);
+      setIsEmpty(false);
+      setDataError("");
+      onAfterWrite?.();
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Firestore save failed. Please retry.";
-      setSaveError(message);
-      throw error;
+      if (!navigator.onLine) {
+        await queueStateOffline(state, expectedUpdatedAt, onAfterWrite);
+        return;
+      }
+      if (isAuthError(error)) {
+        invalidateAdminSession();
+      }
+      setSaveError(
+        error instanceof Error ? error.message : "Save failed. Please retry."
+      );
     } finally {
       saveInProgress.current = false;
       setIsSaving(false);
     }
   };
 
-  const handleClosePinModal = () => {
+  const persistGroupFundState = (
+    state: {
+      members: Member[];
+      loans: Loan[];
+      transactions: Transaction[];
+    },
+    onAfterWrite?: () => void
+  ) => {
     if (saveInProgress.current) return;
-    setPendingWriteState(null);
-    setShowPinModal(false);
+    requireAdmin((token) => {
+      const expectedUpdatedAt =
+        queuedWriteRef.current?.expectedUpdatedAt ?? remoteUpdatedAt;
+      void executeCloudSave(state, token, expectedUpdatedAt, onAfterWrite);
+    });
   };
 
-  const navigateTo = (nextView: AppView) => {
-    setCreateLoanModalOpen(false);
+  const openView = (nextView: AppView) => {
     setAddMemberModalOpen(false);
-    if (nextView === "new-payment" || nextView === "loan") {
+    if (
+      nextView === "new-payment" ||
+      nextView === "loan" ||
+      nextView === "create-loan"
+    ) {
       setSidebarOpen(false);
     }
     setView(nextView);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleAddMember = ({
-    name,
-    amount,
-    note,
-  }: {
-    name: string;
-    amount: number;
-    note: string;
-  }) => {
+  const navigateTo = (nextView: AppView) => {
+    if (nextView === "new-payment") {
+      requireAdmin(() => openView("new-payment"));
+      return;
+    }
+    if (nextView === "create-loan") {
+      requireAdmin(() => openView("create-loan"));
+      return;
+    }
+    openView(nextView);
+  };
+
+  const handleAddMember = (
+    {
+      name,
+      amount,
+      note,
+    }: {
+      name: string;
+      amount: number;
+      note: string;
+    },
+    onSaved?: () => void
+  ) => {
     const nextId =
       members.reduce((maxId, m) => Math.max(maxId, m.id), 0) + 1;
     const newMember: Member = {
@@ -160,11 +396,59 @@ export function GroupFundApp() {
       note: note.trim() || "Group fund member",
     };
     const nextMembers = [...members, newMember];
-    void persistGroupFundState({
+    persistGroupFundState(
+      {
+        members: nextMembers,
+        loans,
+        transactions,
+      },
+      onSaved
+    );
+  };
+
+  const handleUpdateMember = ({
+    id,
+    name,
+    amount,
+    note,
+    status,
+  }: {
+    id: number;
+    name: string;
+    amount: number;
+    note: string;
+    status: Member["status"];
+  }) => {
+    const nextMembers = members.map((m) =>
+      m.id === id ? { ...m, name, amount, note, status } : m
+    );
+    const nextLoans = loans.map((l) =>
+      l.memberId === id ? { ...l, memberName: name } : l
+    );
+    const nextTransactions = transactions.map((t) =>
+      t.memberId === id ? { ...t, memberName: name } : t
+    );
+    persistGroupFundState({
       members: nextMembers,
-      loans,
-      transactions,
+      loans: nextLoans,
+      transactions: nextTransactions,
     });
+  };
+
+  const handleDeleteMember = (memberId: number) => {
+    const nextMembers = members.filter((m) => m.id !== memberId);
+    const nextLoans = loans.filter((l) => l.memberId !== memberId);
+    const nextTransactions = transactions.filter(
+      (t) => t.memberId !== memberId
+    );
+    persistGroupFundState(
+      {
+        members: nextMembers,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      () => openView("members")
+    );
   };
 
   const openMemberDetails = (
@@ -177,20 +461,23 @@ export function GroupFundApp() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleAddPayment = ({
-    memberId,
-    monthIndex,
-    shareAmount,
-    method,
-    note,
-  }: {
-    memberId: number;
-    monthIndex: number;
-    shareAmount: number;
-    interestAmount: number;
-    method: PaymentMethod;
-    note: string;
-  }) => {
+  const handleAddPayment = (
+    {
+      memberId,
+      monthIndex,
+      shareAmount,
+      method,
+      note,
+    }: {
+      memberId: number;
+      monthIndex: number;
+      shareAmount: number;
+      interestAmount: number;
+      method: PaymentMethod;
+      note: string;
+    },
+    onSaved?: () => void
+  ) => {
     const member = sortedMembers.find((m) => m.id === memberId);
     if (!member) return;
     if (
@@ -248,55 +535,218 @@ export function GroupFundApp() {
       note,
     };
     const nextTransactions = [newTx, ...transactions];
-    const nextLoans = interestDue > 0
-      ? loans.map((loan) => {
-          if (!interestBearingLoans.some((bearingLoan) => bearingLoan.id === loan.id)) {
-            return loan;
-          }
-          if (loan.paidInterestMonths.includes(monthIndex)) return loan;
-          return {
-            ...loan,
-            monthsInterestPaid: loan.monthsInterestPaid + 1,
-            interestPaidTotal:
-              loan.interestPaidTotal + (interestAllocations.get(loan.id) ?? 0),
-            paidInterestMonths: [...loan.paidInterestMonths, monthIndex],
-          };
-        })
-      : loans;
+    const nextLoans =
+      interestDue > 0
+        ? loans.map((loan) => {
+            if (
+              !interestBearingLoans.some(
+                (bearingLoan) => bearingLoan.id === loan.id
+              )
+            ) {
+              return loan;
+            }
+            if (loan.paidInterestMonths.includes(monthIndex)) return loan;
+            return {
+              ...loan,
+              monthsInterestPaid: loan.monthsInterestPaid + 1,
+              interestPaidTotal:
+                loan.interestPaidTotal + (interestAllocations.get(loan.id) ?? 0),
+              paidInterestMonths: [...loan.paidInterestMonths, monthIndex],
+            };
+          })
+        : loans;
 
-    void persistGroupFundState({
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      onSaved
+    );
+  };
+
+  const handleUpsertMonthPayment = ({
+    memberId,
+    monthIndex,
+    shareAmount,
+    interestAmount,
+    method,
+    note,
+  }: {
+    memberId: number;
+    monthIndex: number;
+    shareAmount: number;
+    interestAmount: number;
+    method: PaymentMethod;
+    note: string;
+  }) => {
+    const member = sortedMembers.find((m) => m.id === memberId);
+    if (!member) return;
+    const cm = getCycleMonth(monthIndex);
+    const existing = transactions.find(
+      (t) =>
+        t.kind === "share" &&
+        t.memberId === memberId &&
+        t.monthIndex === monthIndex
+    );
+
+    const nextTransactions = existing
+      ? transactions.map((t) =>
+          t.id === existing.id
+            ? {
+                ...t,
+                shareAmount,
+                interestAmount,
+                amount: shareAmount + interestAmount,
+                method,
+                note,
+              }
+            : t
+        )
+      : [
+          {
+            id: `TXN-${cm.code}-${String(transactions.length + 1).padStart(2, "0")}`,
+            kind: "share" as const,
+            memberId: member.id,
+            memberName: member.name,
+            monthIndex,
+            month: cm.short,
+            shareAmount,
+            interestAmount,
+            principalAmount: 0,
+            amount: shareAmount + interestAmount,
+            date: `12 ${cm.short}`,
+            method,
+            status: "Paid" as const,
+            note,
+          },
+          ...transactions,
+        ];
+
+    persistGroupFundState({
+      members,
+      loans,
+      transactions: nextTransactions,
+    });
+  };
+
+  const handleUpdateTransaction = ({
+    id,
+    shareAmount,
+    interestAmount,
+    principalAmount,
+    method,
+    date,
+    status,
+    note,
+  }: {
+    id: string;
+    shareAmount: number;
+    interestAmount: number;
+    principalAmount: number;
+    method: PaymentMethod;
+    date: string;
+    status: Transaction["status"];
+    note: string;
+  }) => {
+    const nextTransactions = transactions.map((t) =>
+      t.id === id
+        ? {
+            ...t,
+            shareAmount,
+            interestAmount,
+            principalAmount,
+            amount: shareAmount + interestAmount + principalAmount,
+            method,
+            date,
+            status,
+            note,
+          }
+        : t
+    );
+    persistGroupFundState({
+      members,
+      loans,
+      transactions: nextTransactions,
+    });
+  };
+
+  const handleDeleteTransaction = (txId: string) => {
+    const target = transactions.find((t) => t.id === txId);
+    if (!target) return;
+    const nextTransactions = transactions.filter((t) => t.id !== txId);
+
+    let nextLoans = loans;
+    if (target.kind === "loan_settlement") {
+      nextLoans = loans.map((l) =>
+        target.note.includes(l.id)
+          ? {
+              ...l,
+              status: "Active" as const,
+              settledMonth: undefined,
+              settledMonthIndex: undefined,
+              settledDate: undefined,
+            }
+          : l
+      );
+    } else if (target.kind === "share" && target.interestAmount > 0) {
+      const hasOtherMonthInterest = nextTransactions.some(
+        (t) =>
+          t.memberId === target.memberId &&
+          t.monthIndex === target.monthIndex &&
+          (t.kind === "share" || t.kind === "loan_settlement") &&
+          t.interestAmount > 0
+      );
+      if (!hasOtherMonthInterest) {
+        nextLoans = loans.map((l) => {
+          if (
+            l.memberId !== target.memberId ||
+            !l.paidInterestMonths.includes(target.monthIndex)
+          ) {
+            return l;
+          }
+          const updatedMonths = l.paidInterestMonths.filter(
+            (m) => m !== target.monthIndex
+          );
+          return {
+            ...l,
+            paidInterestMonths: updatedMonths,
+            monthsInterestPaid: updatedMonths.length,
+            interestPaidTotal: Math.max(
+              0,
+              l.interestPaidTotal - computeMonthlyInterest(l.principal)
+            ),
+          };
+        });
+      }
+    }
+
+    persistGroupFundState({
       members,
       loans: nextLoans,
       transactions: nextTransactions,
     });
   };
 
-  const handleCreateLoan = ({
-    memberId,
-    principal,
-    issueMonthIndex,
-    issueDate,
-    method,
-    note,
-  }: {
-    memberId: number;
-    principal: number;
-    issueMonthIndex: number;
-    issueDate: string;
-    method: PaymentMethod;
-    note: string;
-  }) => {
+  const handleCreateLoan = (
+    {
+      memberId,
+      principal,
+      issueMonthIndex,
+      issueDate,
+      method,
+      note,
+    }: CreateLoanPayload,
+    onSaved?: () => void
+  ) => {
     const metrics = computeFundMetrics(transactions, loans);
     if (principal <= 0 || principal > metrics.availableCashBalance) return;
 
     const member = sortedMembers.find((m) => m.id === memberId);
     if (!member) return;
 
-    if (
-      issueMonthIndex < 1 ||
-      issueMonthIndex > CYCLE_MONTHS.length ||
-      principal > metrics.availableCashBalance
-    ) {
+    if (issueMonthIndex < 1 || issueMonthIndex > CYCLE_MONTHS.length) {
       return;
     }
 
@@ -348,7 +798,57 @@ export function GroupFundApp() {
 
     const nextLoans = [newLoan, ...loans];
     const nextTransactions = [loanTx, ...transactions];
-    void persistGroupFundState({
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      onSaved
+    );
+  };
+
+  const handleUpdateLoan = ({
+    loanId,
+    principal,
+    method,
+    note,
+  }: {
+    loanId: string;
+    principal: number;
+    method: PaymentMethod;
+    note: string;
+  }) => {
+    const monthlyInterest = computeMonthlyInterest(principal);
+    const nextLoans = loans.map((l) =>
+      l.id === loanId
+        ? { ...l, principal, monthlyInterest, method, note }
+        : l
+    );
+    const nextTransactions = transactions.map((t) =>
+      t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `)
+        ? {
+            ...t,
+            principalAmount: principal,
+            amount: principal,
+            method,
+            note: `Loan ${loanId} issued (${note})`,
+          }
+        : t
+    );
+    persistGroupFundState({
+      members,
+      loans: nextLoans,
+      transactions: nextTransactions,
+    });
+  };
+
+  const handleDeleteLoan = (loanId: string) => {
+    const nextLoans = loans.filter((l) => l.id !== loanId);
+    const nextTransactions = transactions.filter(
+      (t) => !(t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `))
+    );
+    persistGroupFundState({
       members,
       loans: nextLoans,
       transactions: nextTransactions,
@@ -420,7 +920,9 @@ export function GroupFundApp() {
 
     const nextTransactions = [paymentTx, ...transactions];
     const nextLoans = loans.map((l) => {
-      if (!interestBearingLoans.some((bearingLoan) => bearingLoan.id === l.id)) {
+      if (
+        !interestBearingLoans.some((bearingLoan) => bearingLoan.id === l.id)
+      ) {
         return l;
       }
       const alreadyPaid = l.paidInterestMonths.includes(monthIndex);
@@ -434,7 +936,7 @@ export function GroupFundApp() {
       };
     });
 
-    void persistGroupFundState({
+    persistGroupFundState({
       members,
       loans: nextLoans,
       transactions: nextTransactions,
@@ -475,7 +977,10 @@ export function GroupFundApp() {
     const interestDue = interestAlreadyPaid
       ? 0
       : computeMonthlyInterest(
-          memberActiveLoans.reduce((sum, candidate) => sum + candidate.principal, 0)
+          memberActiveLoans.reduce(
+            (sum, candidate) => sum + candidate.principal,
+            0
+          )
         );
     const interestAllocations = allocateInterestAcrossLoans(
       interestDue,
@@ -516,10 +1021,9 @@ export function GroupFundApp() {
           monthsInterestPaid:
             l.monthsInterestPaid + (interestNotPreviouslyPaid ? 1 : 0),
           interestPaidTotal: l.interestPaidTotal + interestPaid,
-          paidInterestMonths:
-            interestNotPreviouslyPaid
-              ? [...l.paidInterestMonths, monthIndex]
-              : l.paidInterestMonths,
+          paidInterestMonths: interestNotPreviouslyPaid
+            ? [...l.paidInterestMonths, monthIndex]
+            : l.paidInterestMonths,
           settledMonth: cm.short,
           settledMonthIndex: monthIndex,
           settledDate: settleDate,
@@ -536,7 +1040,7 @@ export function GroupFundApp() {
       };
     });
 
-    void persistGroupFundState({
+    persistGroupFundState({
       members,
       loans: nextLoans,
       transactions: nextTransactions,
@@ -551,80 +1055,59 @@ export function GroupFundApp() {
   const selectedMemberRank = selectedMember
     ? sortedMembers.findIndex((m) => m.id === selectedMember.id) + 1
     : null;
+  const selectedMemberBilling = selectedMember
+    ? getMemberBillingForMonth(selectedMember, activeMonthIndex, loans)
+    : null;
 
   const subHeader = selectedMember
     ? {
         title: selectedMember.name,
         subtitle: `Member #${selectedMemberRank} • ${getCycleMonth(activeMonthIndex).short}`,
-        onBack: () => navigateTo(memberReturnView),
+        onBack: () => openView(memberReturnView),
       }
     : view === "members"
       ? {
           title: "Members",
           subtitle: `${members.length} Active Members • Oct 2026 – Sep 2027`,
-          onBack: () => navigateTo("dashboard"),
+          onBack: () => openView("dashboard"),
         }
       : view === "loan"
         ? {
             title: "Loan Management",
             subtitle: "Member Support • Simple & Transparent",
-            onBack: () => navigateTo("dashboard"),
+            onBack: () => openView("dashboard"),
           }
-        : view === "transactions"
+        : view === "create-loan"
           ? {
-              title: "Transactions",
-              subtitle: `${transactions.length} Entries • Shares & Loans`,
-              onBack: () => navigateTo("dashboard"),
+              title: "Create Loan Management",
+              subtitle: "Issue & Manage Member Loans",
+              onBack: () => openView("loan"),
             }
-          : view === "new-payment"
+          : view === "transactions"
             ? {
-                title: "New Payment",
-                subtitle: "Record Member Contribution",
-                onBack: () => navigateTo("dashboard"),
+                title: "Transactions",
+                subtitle: `${transactions.length} Entries • Shares & Loans`,
+                onBack: () => openView("dashboard"),
               }
-            : view === "reports"
+            : view === "new-payment"
               ? {
-                  title: "Reports",
-                  subtitle: "12-Month Summary & Interest Pool",
-                  onBack: () => navigateTo("dashboard"),
+                  title: "New Payment",
+                  subtitle: "Record Member Contribution",
+                  onBack: () => openView("dashboard"),
                 }
-              : view === "settings"
+              : view === "reports"
                 ? {
-                    title: "Settings",
-                    subtitle: "Group Configuration & Alerts",
-                    onBack: () => navigateTo("dashboard"),
+                    title: "Reports",
+                    subtitle: "12-Month Summary & Interest Pool",
+                    onBack: () => openView("dashboard"),
                   }
-                : null;
-
-  if (dataStatus === "loading") {
-    return (
-      <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
-        <p className="rounded-2xl bg-white border border-blue-200 px-5 py-4 text-sm font-bold text-[#0a2c7a] shadow-sm">
-          Loading live fund data from Firestore…
-        </p>
-      </main>
-    );
-  }
-
-  if (dataStatus === "error") {
-    return (
-      <main className="min-h-screen bg-[#eef5ff] flex items-center justify-center p-4">
-        <section className="w-full max-w-lg rounded-3xl bg-white border border-red-200 p-6 shadow-xl space-y-3">
-          <h1 className="text-lg font-black text-red-800">
-            Could not load Firestore data
-          </h1>
-          <p role="alert" className="text-sm text-red-700">{dataError}</p>
-          <button
-            type="button"
-            onClick={() => window.location.reload()}
-            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700"
-          >
-            Retry
-          </button>
-        </section>
-      </main>
-    );
-  }
+                : view === "settings"
+                  ? {
+                      title: "Settings",
+                      subtitle: "Group Configuration & Alerts",
+                      onBack: () => openView("dashboard"),
+                    }
+                  : null;
 
   return (
     <div className="min-h-screen w-full flex flex-col bg-[#eef5ff]">
@@ -692,7 +1175,7 @@ export function GroupFundApp() {
           ) : (
             <button
               type="button"
-              onClick={() => navigateTo("dashboard")}
+              onClick={() => openView("dashboard")}
               className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
             >
               <div className="w-9 h-9 rounded-full bg-white p-0.5 shadow-sm ring-2 ring-amber-300/70 shrink-0 flex items-center justify-center overflow-hidden">
@@ -700,7 +1183,7 @@ export function GroupFundApp() {
               </div>
               <div className="leading-tight truncate">
                 <h1 className="text-[15px] sm:text-[19px] font-black italic tracking-tight drop-shadow-sm truncate">
-                  Our Group &bull; Group Fund
+                  CTTC FUNDS
                 </h1>
                 <div className="text-[9px] sm:text-[10px] font-medium italic text-amber-300 tracking-wide truncate">
                   Savings &bull; Support &bull; Prosperity
@@ -710,23 +1193,27 @@ export function GroupFundApp() {
           )}
         </div>
 
-        {/* Right Controls: Notifications on Home only, "+ Create Loan" on Loan */}
+        {/* Right Controls */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          <label className="sr-only" htmlFor="active-cycle-month">
-            Active fund month
-          </label>
-          <select
-            id="active-cycle-month"
-            value={activeMonthIndex}
-            onChange={(event) => setActiveMonthIndex(Number(event.target.value))}
-            className="max-w-[108px] sm:max-w-none rounded-lg border border-white/30 bg-white/10 px-2 py-1.5 text-[10px] sm:text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-amber-300"
-          >
-            {CYCLE_MONTHS.map((month) => (
-              <option key={month.index} value={month.index} className="text-slate-900">
-                {month.short}
-              </option>
-            ))}
-          </select>
+          {isAdmin && (
+            <div className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 border border-emerald-300/60 pl-2 pr-1 py-0.5 text-[10px] font-bold text-white">
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0"
+                aria-hidden="true"
+              />
+              <span className="hidden sm:inline whitespace-nowrap">
+                Admin Mode
+              </span>
+              <span className="sm:hidden whitespace-nowrap">Admin</span>
+              <button
+                type="button"
+                onClick={lockAdminMode}
+                className="ml-0.5 rounded-full bg-white text-[#0a2c7a] hover:bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold shadow-2xs transition cursor-pointer whitespace-nowrap"
+              >
+                Lock Admin Mode
+              </button>
+            </div>
+          )}
 
           {!subHeader && (
             <button
@@ -746,7 +1233,7 @@ export function GroupFundApp() {
           {view === "members" && (
             <button
               type="button"
-              onClick={() => setAddMemberModalOpen(true)}
+              onClick={() => requireAdmin(() => setAddMemberModalOpen(true))}
               className="bg-white hover:bg-blue-50 text-[#0a2c7a] text-xs font-extrabold px-3.5 py-1.5 rounded-full shadow-sm inline-flex items-center gap-1 transition cursor-pointer"
             >
               <span>+Add Member</span>
@@ -756,29 +1243,83 @@ export function GroupFundApp() {
           {view === "loan" && (
             <button
               type="button"
-              onClick={() => setCreateLoanModalOpen(true)}
+              onClick={() => requireAdmin(() => openView("create-loan"))}
               className="bg-white hover:bg-blue-50 text-[#0a2c7a] text-xs font-extrabold px-3.5 py-1.5 rounded-full shadow-sm inline-flex items-center gap-1 transition cursor-pointer"
             >
               <span>+ Create Loan</span>
             </button>
           )}
+
+          {view === "member-details" &&
+            selectedMemberBilling &&
+            (selectedMemberBilling.activeLoans.length > 0 ? (
+              <span className="shrink-0 bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full shadow-sm whitespace-nowrap">
+                {`${selectedMemberBilling.activeLoans.length}Loans`}
+              </span>
+            ) : (
+              <span className="shrink-0 bg-white/15 text-white border border-white/25 text-[10.5px] sm:text-xs font-bold px-2.5 sm:px-3 py-1 rounded-full shadow-sm whitespace-nowrap">
+                No any Loans
+              </span>
+            ))}
         </div>
       </header>
 
-      {dataStatus === "empty" && (
+      {isEmpty && (
         <div className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 sm:mx-5">
-          Firestore is connected, but the group state document is empty. Add a
-          member to begin; subsequent data will be stored in Firestore.
+          No group fund records found yet. Add a member to begin; subsequent
+          data will be saved securely.
+        </div>
+      )}
+      {!isOnline && (
+        <div className="mx-3 mt-3 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 sm:mx-5">
+          You are offline. Showing data saved on this device.
+        </div>
+      )}
+      {queuedWrite && (
+        <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 sm:mx-5">
+          <span>
+            {hasSyncConflict
+              ? "Cloud data changed; offline changes are preserved on this device and need review."
+              : "Changes are saved on this device and waiting to sync."}
+          </span>
+          {!hasSyncConflict && isOnline && (
+            <button
+              type="button"
+              onClick={() =>
+                requireAdmin((token) => {
+                  void executeCloudSave(
+                    queuedWrite.state,
+                    token,
+                    queuedWrite.expectedUpdatedAt
+                  );
+                })
+              }
+              className="rounded-lg border border-amber-400 bg-white px-3 py-1 font-bold hover:bg-amber-100 cursor-pointer"
+            >
+              Sync queued changes
+            </button>
+          )}
+        </div>
+      )}
+      {dataError && (
+        <div
+          role="alert"
+          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 sm:mx-5"
+        >
+          {dataError}
         </div>
       )}
       {saveError && (
-        <div role="alert" className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 sm:mx-5">
+        <div
+          role="alert"
+          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 sm:mx-5"
+        >
           {saveError}
         </div>
       )}
       {isSaving && (
         <div className="mx-3 mt-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-800 sm:mx-5">
-          Saving changes to Firestore…
+          Saving changes…
         </div>
       )}
 
@@ -826,6 +1367,9 @@ export function GroupFundApp() {
               activeMonthIndex={activeMonthIndex}
               transactions={transactions}
               loans={loans}
+              onUpdateMember={handleUpdateMember}
+              onDeleteMember={handleDeleteMember}
+              onUpsertMonthPayment={handleUpsertMonthPayment}
             />
           )}
 
@@ -835,12 +1379,30 @@ export function GroupFundApp() {
               activeMonthIndex={activeMonthIndex}
               loans={loans}
               transactions={transactions}
-              showCreateModal={createLoanModalOpen}
-              onOpenCreateModal={() => setCreateLoanModalOpen(true)}
-              onCloseCreateModal={() => setCreateLoanModalOpen(false)}
+              onRequestCreateLoan={() =>
+                requireAdmin(() => openView("create-loan"))
+              }
+              onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+              onSettleLoan={handleSettleLoan}
+              onUpdateLoan={handleUpdateLoan}
+              onDeleteLoan={handleDeleteLoan}
+            />
+          )}
+
+          {view === "create-loan" && (
+            <CreateLoanView
+              key={activeMonthIndex}
+              members={sortedMembers}
+              activeMonthIndex={activeMonthIndex}
+              loans={loans}
+              transactions={transactions}
+              onBack={() => openView("loan")}
+              onViewLoans={() => openView("loan")}
               onCreateLoan={handleCreateLoan}
               onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
               onSettleLoan={handleSettleLoan}
+              onUpdateLoan={handleUpdateLoan}
+              onDeleteLoan={handleDeleteLoan}
             />
           )}
 
@@ -851,9 +1413,9 @@ export function GroupFundApp() {
               activeMonthIndex={activeMonthIndex}
               loans={loans}
               transactions={transactions}
-              onBack={() => navigateTo("dashboard")}
+              onBack={() => openView("dashboard")}
               onAddPayment={handleAddPayment}
-              onViewTransactions={() => navigateTo("transactions")}
+              onViewTransactions={() => openView("transactions")}
             />
           )}
 
@@ -861,6 +1423,8 @@ export function GroupFundApp() {
             <TransactionsView
               transactions={transactions}
               onNewPayment={() => navigateTo("new-payment")}
+              onUpdateTransaction={handleUpdateTransaction}
+              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
 
@@ -876,14 +1440,6 @@ export function GroupFundApp() {
           {view === "settings" && <SettingsView />}
         </div>
       </div>
-
-      {showPinModal && (
-        <NewPaymentPasswordModal
-          title="Authorize Firestore Write"
-          onSuccess={handlePinSuccess}
-          onClose={handleClosePinModal}
-        />
-      )}
     </div>
   );
 }

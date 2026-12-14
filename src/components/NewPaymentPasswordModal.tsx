@@ -4,12 +4,18 @@ import { useEffect, useState, type FormEvent } from "react";
 
 interface NewPaymentPasswordModalProps {
   title?: string;
+  description?: string;
+  submitLabel?: string;
+  submittingLabel?: string;
   onSuccess: (pin: string) => Promise<void>;
   onClose: () => void;
 }
 
 export function NewPaymentPasswordModal({
-  title = "Confirm Firestore Write",
+  title = "Admin Authorization Required",
+  description = "This action requires administrator permission. Enter the security PIN to continue.",
+  submitLabel = "Unlock Admin Access",
+  submittingLabel = "Verifying…",
   onSuccess,
   onClose,
 }: NewPaymentPasswordModalProps) {
@@ -58,11 +64,11 @@ export function NewPaymentPasswordModal({
       />
 
       {/* Modal Card */}
-      <div className="relative z-10 w-full max-w-sm rounded-3xl bg-white border border-blue-200 shadow-2xl overflow-hidden">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-white border border-blue-200 shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="bg-gradient-to-r from-[#1e73f0] via-[#1258cf] to-[#0846b8] text-white px-5 py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+        <div className="bg-gradient-to-r from-[#1e73f0] via-[#1258cf] to-[#0846b8] text-white px-5 py-4 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0 mt-0.5">
               <svg
                 className="w-5 h-5 text-amber-300"
                 fill="none"
@@ -78,12 +84,12 @@ export function NewPaymentPasswordModal({
             <div className="min-w-0">
               <h2
                 id="payment-password-title"
-                className="text-base font-normal italic tracking-tight truncate"
+                className="text-base font-bold tracking-tight"
               >
                 {title}
               </h2>
-              <p className="text-[11px] font-light text-blue-100 truncate">
-                PIN is verified securely before writing
+              <p className="text-[11px] font-normal text-blue-100 leading-snug mt-0.5">
+                {description}
               </p>
             </div>
           </div>
@@ -113,21 +119,21 @@ export function NewPaymentPasswordModal({
               htmlFor="payment-access-password"
               className="block text-xs font-normal text-[#0c3582] mb-1.5"
             >
-              Write PIN
+              Security PIN
             </label>
             <div className="relative">
               <input
                 id="payment-access-password"
                 type={showPassword ? "text" : "password"}
                 autoFocus
-                minLength={8}
                 required
+                autoComplete="off"
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value);
                   if (error) setError("");
                 }}
-                placeholder="Enter PIN..."
+                placeholder="Enter security PIN"
                 className={`w-full rounded-xl border bg-[#f8fbff] pl-3.5 pr-10 py-2.5 text-sm font-light text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 transition ${
                   error
                     ? "border-red-400 focus:ring-red-300"
@@ -185,7 +191,7 @@ export function NewPaymentPasswordModal({
               disabled={isSubmitting}
               className="px-5 py-2 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-normal shadow-sm inline-flex items-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             >
-              <span>{isSubmitting ? "Saving…" : "Authorize & Save"}</span>
+              <span>{isSubmitting ? submittingLabel : submitLabel}</span>
             </button>
           </div>
         </form>

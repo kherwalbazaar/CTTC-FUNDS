@@ -9,15 +9,17 @@ initializeApp();
 const db = getFirestore();
 const adminPin = defineSecret("FUND_ADMIN_PIN");
 const stateRef = db.doc("cttc_funds/state");
+const sessionsCollection = db.collection("_fund_admin_sessions");
 const maxAttempts = 5;
 const attemptWindowMs = 15 * 60 * 1000;
+const sessionTtlMs = 4 * 60 * 60 * 1000;
 
 function getConfiguredPin() {
   const pin = adminPin.value();
-  if (pin.length < 8) {
+  if (pin.length < 6) {
     throw new HttpsError(
       "failed-precondition",
-      "The server write PIN must be configured with at least 8 characters."
+      "The server write PIN must be configured with at least 6 characters."
     );
   }
   return pin;
@@ -42,7 +44,10 @@ function getAttemptDocument(ipAddress) {
 
 async function requireValidPin(candidate, ipAddress) {
   if (typeof candidate !== "string" || candidate.length > 128) {
-    throw new HttpsError("permission-denied", "Incorrect write PIN.");
+    throw new HttpsError(
+      "permission-denied",
+      "Incorrect security PIN. Please try again."
+    );
   }
 
   const expectedPin = getConfiguredPin();
@@ -86,7 +91,44 @@ async function requireValidPin(candidate, ipAddress) {
   });
 
   if (!valid) {
-    throw new HttpsError("permission-denied", "Incorrect write PIN.");
+    throw new HttpsError(
+      "permission-denied",
+      "Incorrect security PIN. Please try again."
+    );
+  }
+}
+
+function hashSessionToken(token) {
+  return crypto.createHash("sha256").update(token).digest("hex");
+}
+
+async function requireValidAdminSession(sessionToken) {
+  if (
+    typeof sessionToken !== "string" ||
+    sessionToken.length < 32 ||
+    sessionToken.length > 256
+  ) {
+    throw new HttpsError(
+      "permission-denied",
+      "Admin authorization required. Please enter your security PIN."
+    );
+  }
+
+  const sessionRef = sessionsCollection.doc(hashSessionToken(sessionToken));
+  const snap = await sessionRef.get();
+  if (!snap.exists || snap.get("revoked") === true) {
+    throw new HttpsError(
+      "permission-denied",
+      "Admin session is no longer valid. Please authorize again."
+    );
+  }
+  const expiresAt = Number(snap.get("expiresAt")) || 0;
+  if (expiresAt <= Date.now()) {
+    await sessionRef.delete().catch(() => {});
+    throw new HttpsError(
+      "permission-denied",
+      "Admin session expired. Please enter the security PIN again."
+    );
   }
 }
 
@@ -110,10 +152,51 @@ function validateState(state) {
   );
 }
 
+export const verifyWritePin = onCall(
+  { secrets: [adminPin], maxInstances: 5 },
+  async (request) => {
+    const { pin } = request.data || {};
+    await requireValidPin(pin, request.rawRequest.ip);
+    return { valid: true };
+  }
+);
+
+export const authorizeAdminSession = onCall(
+  { secrets: [adminPin], maxInstances: 5 },
+  async (request) => {
+    const { pin } = request.data || {};
+    await requireValidPin(pin, request.rawRequest.ip);
+    const token = crypto.randomBytes(32).toString("hex");
+    const now = Date.now();
+    const expiresAt = now + sessionTtlMs;
+    await sessionsCollection.doc(hashSessionToken(token)).set({
+      createdAt: now,
+      expiresAt,
+      revoked: false,
+    });
+    return { token, expiresAt };
+  }
+);
+
+export const revokeAdminSession = onCall(
+  { maxInstances: 5 },
+  async (request) => {
+    const { sessionToken } = request.data || {};
+    if (
+      typeof sessionToken === "string" &&
+      sessionToken.length >= 32 &&
+      sessionToken.length <= 256
+    ) {
+      await sessionsCollection.doc(hashSessionToken(sessionToken)).delete();
+    }
+    return { locked: true };
+  }
+);
+
 export const saveGroupFundState = onCall(
   { secrets: [adminPin], maxInstances: 5 },
   async (request) => {
-    const { state, pin, expectedUpdatedAt } = request.data || {};
+    const { state, pin, sessionToken, expectedUpdatedAt } = request.data || {};
     if (!validateState(state)) {
       throw new HttpsError("invalid-argument", "Invalid group fund state.");
     }
@@ -123,11 +206,20 @@ export const saveGroupFundState = onCall(
     ) {
       throw new HttpsError(
         "invalid-argument",
-        "Invalid Firestore state version."
+        "Invalid state version."
       );
     }
 
-    await requireValidPin(pin, request.rawRequest.ip);
+    if (typeof sessionToken === "string" && sessionToken.length > 0) {
+      await requireValidAdminSession(sessionToken);
+    } else if (typeof pin === "string" && pin.length > 0) {
+      await requireValidPin(pin, request.rawRequest.ip);
+    } else {
+      throw new HttpsError(
+        "permission-denied",
+        "Admin authorization required."
+      );
+    }
 
     const updatedAt = Date.now();
     await db.runTransaction(async (transaction) => {

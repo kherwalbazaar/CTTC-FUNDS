@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 
@@ -10,8 +10,26 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "Group Fund Management & Member Details",
-  description: "Group Fund Management - Together We Grow",
+  title: "CTTC FUNDS",
+  description: "CTTC FUNDS member, transaction, loan, and fund management.",
+  applicationName: "CTTC FUNDS",
+  manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/icons/cttc-funds-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/cttc-funds-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: "/icons/cttc-funds-192.png",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "CTTC FUNDS",
+    statusBarStyle: "default",
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1e73f0",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

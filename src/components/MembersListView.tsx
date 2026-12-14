@@ -15,7 +15,10 @@ interface MembersListViewProps {
   loans?: Loan[];
   showAddModal: boolean;
   onCloseAddModal: () => void;
-  onAddMember: (payload: { name: string; amount: number; note: string }) => void;
+  onAddMember: (
+    payload: { name: string; amount: number; note: string },
+    onSaved?: () => void
+  ) => void;
   onSelectMember: (id: number) => void;
 }
 
@@ -65,20 +68,23 @@ export function MembersListView({
       return;
     }
 
-    onAddMember({
-      name: trimmedName,
-      amount: numericAmount,
-      note: memberNote.trim() || "Group fund member",
-    });
-
-    setAddedBanner(
-      `Added ${trimmedName} with ${formatINR(numericAmount)}/month share fee.`
+    onAddMember(
+      {
+        name: trimmedName,
+        amount: numericAmount,
+        note: memberNote.trim() || "Group fund member",
+      },
+      () => {
+        setAddedBanner(
+          `Added ${trimmedName} with ${formatINR(numericAmount)}/month share fee.`
+        );
+        setMemberName("");
+        setShareAmountInput("2000");
+        setMemberNote("");
+        setFormError("");
+        onCloseAddModal();
+      }
     );
-    setMemberName("");
-    setShareAmountInput("2000");
-    setMemberNote("");
-    setFormError("");
-    onCloseAddModal();
   };
 
   return (

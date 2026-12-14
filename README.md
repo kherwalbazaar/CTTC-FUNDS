@@ -28,7 +28,15 @@ application writes go through the callable Cloud Function, which checks the
 PIN on the server, rate-limits incorrect attempts, and uses a version check to
 avoid overwriting newer data.
 
-Set a new secret PIN locally (at least 8 characters; do not put it in source
+The app loads the shared state from IndexedDB at startup, then keeps one
+Firestore snapshot listener active to refresh the local cache in the background.
+The installed PWA caches its app shell and static assets for offline reopening.
+Changes submitted offline are kept in a local outbox; the PIN is never stored,
+so queued writes require PIN authorization when synchronized. If the cloud
+version changed meanwhile, the app keeps the queued state locally and does not
+overwrite the newer cloud record.
+
+Set a new secret PIN locally (at least 6 characters; do not put it in source
 code or send it in chat), then deploy the rules and function:
 
 ```bash
@@ -38,8 +46,8 @@ firebase deploy --only functions,firestore:rules --project cttc-funds
 
 Cloud Functions deployment may require the Firebase project to use the
 pay-as-you-go (Blaze) plan. The app has no bundled member, loan, or transaction
-seed data; it displays Firestore data and reports an empty or permission-denied
-state rather than silently substituting local data.
+seed data; a first-time launch without a Firestore state starts empty, while
+subsequent launches use the saved local cache until synchronization succeeds.
 
 ## Learn More
 

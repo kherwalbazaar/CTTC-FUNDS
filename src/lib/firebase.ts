@@ -49,33 +49,99 @@ export interface GroupFundPersistedState {
 
 const GROUP_FUND_DOC = doc(db, "cttc_funds", "state");
 
+function normalizeCallableError(error: unknown, fallback: string): Error {
+  if (
+    error &&
+    typeof error === "object" &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string"
+  ) {
+    const code = (error as { code: string }).code;
+    if (code === "functions/internal" || code === "functions/not-found") {
+      return new Error(
+        "PIN service is not deployed or unreachable. Deploy Cloud Functions and configure FUND_ADMIN_PIN."
+      );
+    }
+  }
+  return error instanceof Error ? error : new Error(fallback);
+}
+
+export interface AdminSessionGrant {
+  token: string;
+  expiresAt: number;
+}
+
+export async function authorizeAdminSession(
+  pin: string
+): Promise<AdminSessionGrant> {
+  const authorize = httpsCallable<{ pin: string }, AdminSessionGrant>(
+    functions,
+    "authorizeAdminSession"
+  );
+  try {
+    const result = await authorize({ pin });
+    return result.data;
+  } catch (error) {
+    throw normalizeCallableError(
+      error,
+      "Incorrect security PIN. Please try again."
+    );
+  }
+}
+
+export async function revokeAdminSession(sessionToken: string): Promise<void> {
+  const revoke = httpsCallable<{ sessionToken: string }, { locked: boolean }>(
+    functions,
+    "revokeAdminSession"
+  );
+  try {
+    await revoke({ sessionToken });
+  } catch {
+    // Best-effort server revocation when locking Admin Mode
+  }
+}
+
 export async function saveGroupFundState(
   state: GroupFundPersistedState,
-  pin: string,
+  auth: { sessionToken?: string; pin?: string },
   expectedUpdatedAt: number | null
 ): Promise<number> {
   const save = httpsCallable<
     {
       state: GroupFundPersistedState;
-      pin: string;
+      sessionToken?: string;
+      pin?: string;
       expectedUpdatedAt: number | null;
     },
     { updatedAt: number }
   >(functions, "saveGroupFundState");
-  const result = await save({ state, pin, expectedUpdatedAt });
-  return result.data.updatedAt;
+  try {
+    const result = await save({
+      state,
+      sessionToken: auth.sessionToken,
+      pin: auth.pin,
+      expectedUpdatedAt,
+    });
+    return result.data.updatedAt;
+  } catch (error) {
+    throw normalizeCallableError(error, "Save failed. Please retry.");
+  }
 }
 
 export function subscribeGroupFundState(
-  onRemoteState: (state: GroupFundPersistedState | null) => void,
+  onRemoteState: (
+    state: GroupFundPersistedState | null,
+    isFromCache: boolean
+  ) => void,
   onError: (error: Error) => void
 ): () => void {
   try {
     return onSnapshot(
       GROUP_FUND_DOC,
+      { includeMetadataChanges: true },
       (snap) => {
         if (!snap.exists()) {
-          onRemoteState(null);
+          onRemoteState(null, snap.metadata.fromCache);
           return;
         }
         const data = snap.data() as Partial<GroupFundPersistedState>;
@@ -84,15 +150,18 @@ export function subscribeGroupFundState(
           Array.isArray(data.loans) &&
           Array.isArray(data.transactions)
         ) {
-          onRemoteState({
-            members: data.members,
-            loans: data.loans,
-            transactions: data.transactions,
-            updatedAt: data.updatedAt,
-          });
+          onRemoteState(
+            {
+              members: data.members,
+              loans: data.loans,
+              transactions: data.transactions,
+              updatedAt: data.updatedAt,
+            },
+            snap.metadata.fromCache
+          );
           return;
         }
-        onError(new Error("Firestore group fund state has an invalid shape."));
+        onError(new Error("Group fund state has an invalid shape."));
       },
       onError
     );
@@ -100,7 +169,7 @@ export function subscribeGroupFundState(
     onError(
       error instanceof Error
         ? error
-        : new Error("Unable to subscribe to Firestore group fund state.")
+        : new Error("Unable to subscribe to group fund state.")
     );
     return () => {};
   }
