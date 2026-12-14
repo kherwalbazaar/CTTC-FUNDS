@@ -15,6 +15,7 @@ export type AppView =
   | "members"
   | "loan"
   | "create-loan"
+  | "interest"
   | "transactions"
   | "reports"
   | "settings"
@@ -31,7 +32,7 @@ interface SidebarProps {
 }
 
 interface NavItem {
-  id: Exclude<AppView, "new-payment" | "create-loan">;
+  id: Exclude<AppView, "new-payment" | "create-loan" | "interest">;
   label: string;
   subtitle: string;
   badgeClass: string;
@@ -173,7 +174,8 @@ function SidebarNavContent({
           const isActive =
             activeView === item.id ||
             (activeView === "new-payment" && item.id === "transactions") ||
-            (activeView === "create-loan" && item.id === "loan");
+            ((activeView === "create-loan" || activeView === "interest") &&
+              item.id === "loan");
           return (
             <button
               key={item.id}

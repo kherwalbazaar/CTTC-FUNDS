@@ -1,3 +1,4 @@
+import Image from "next/image";
 import type { SVGProps } from "react";
 
 export function GroupUsersIcon({
@@ -17,61 +18,19 @@ export function GroupUsersIcon({
 }
 
 export function CommunityEmblem({
-  className = "w-full h-full",
+  className = "w-full h-full object-contain",
 }: {
   className?: string;
 }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
-      <circle
-        cx="32"
-        cy="32"
-        r="29"
-        fill="none"
-        stroke="#22c55e"
-        strokeWidth="4"
-        strokeDasharray="110 75"
-        strokeDashoffset="20"
-        strokeLinecap="round"
-      />
-      <circle
-        cx="32"
-        cy="32"
-        r="29"
-        fill="none"
-        stroke="#f59e0b"
-        strokeWidth="4"
-        strokeDasharray="60 125"
-        strokeDashoffset="-90"
-        strokeLinecap="round"
-      />
-      <circle
-        cx="32"
-        cy="32"
-        r="29"
-        fill="none"
-        stroke="#2563eb"
-        strokeWidth="4"
-        strokeDasharray="40 145"
-        strokeDashoffset="-150"
-        strokeLinecap="round"
-      />
-      <circle cx="32" cy="24" r="5.5" fill="#0284c7" />
-      <path
-        d="M22 41c0-5.5 4.5-9.5 10-9.5s10 4 10 9.5v2H22v-2z"
-        fill="#0284c7"
-      />
-      <circle cx="21" cy="26.5" r="4.2" fill="#16a34a" />
-      <path
-        d="M13 41c0-4.2 3.5-7.5 8-7.5 1.4 0 2.7.3 3.8.9-2 2-3.3 4.8-3.3 8v1.6H13V41z"
-        fill="#16a34a"
-      />
-      <circle cx="43" cy="26.5" r="4.2" fill="#f59e0b" />
-      <path
-        d="M51 41c0-4.2-3.5-7.5-8-7.5-1.4 0-2.7.3-3.8.9 2 2 3.3 4.8 3.3 8v1.6H51V41z"
-        fill="#f59e0b"
-      />
-    </svg>
+    <Image
+      src="/icons/cttc-funds-192.png"
+      alt="CTTC FUNDS"
+      width={64}
+      height={64}
+      unoptimized
+      className={className}
+    />
   );
 }
 

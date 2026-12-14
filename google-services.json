@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "318237008912",
+    "project_id": "cttc-funds",
+    "storage_bucket": "cttc-funds.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:318237008912:android:543e0811623a7943915695",
+        "android_client_info": {
+          "package_name": "com.cttc.funds.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD5NU9eNf2nJ2DE1aJXQpwaSM3AiOtWiYo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

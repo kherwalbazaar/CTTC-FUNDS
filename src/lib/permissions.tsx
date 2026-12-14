@@ -86,9 +86,7 @@ export function PermissionProvider({ children }: { children: ReactNode }) {
 
   const handleAuthorizeSuccess = useCallback(async (pin: string) => {
     if (typeof navigator !== "undefined" && !navigator.onLine) {
-      throw new Error(
-        "Internet connection is required to verify the security PIN."
-      );
+      throw new Error("Unable to verify PIN. Please try again.");
     }
     const grant = await authorizeAdminSession(pin);
     setAdminSession(grant);

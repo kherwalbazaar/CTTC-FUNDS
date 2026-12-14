@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CYCLE_MONTHS,
   DEFAULT_ACTIVE_MONTH_INDEX,
@@ -16,6 +16,7 @@ import {
   type Transaction,
 } from "@/data/members";
 import {
+  ApiRequestError,
   initFirebaseAnalytics,
   saveGroupFundState,
   subscribeGroupFundState,
@@ -40,6 +41,50 @@ import { ReportsView } from "./ReportsView";
 import { SettingsView } from "./SettingsView";
 import { Sidebar, type AppView } from "./Sidebar";
 import { TransactionsView } from "./TransactionsView";
+import { DesktopDashboardView } from "./desktop/DesktopDashboardView";
+import { DesktopFundCollectionView } from "./desktop/DesktopFundCollectionView";
+import { DesktopInterestView } from "./desktop/DesktopInterestView";
+import { DesktopLoansView } from "./desktop/DesktopLoansView";
+import { DesktopMemberDetailsView } from "./desktop/DesktopMemberDetailsView";
+import { DesktopMembersView } from "./desktop/DesktopMembersView";
+import { DesktopReportsView } from "./desktop/DesktopReportsView";
+import { DesktopSettingsView } from "./desktop/DesktopSettingsView";
+import { DesktopSidebar } from "./desktop/DesktopSidebar";
+import { DesktopTopBar } from "./desktop/DesktopTopBar";
+import { DesktopTransactionsView } from "./desktop/DesktopTransactionsView";
+
+const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+const TABLET_ONLY_MEDIA_QUERY = "(min-width: 768px) and (max-width: 1023px)";
+
+function makeMediaStore(query: string) {
+  return {
+    subscribe: (callback: () => void) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener("change", callback);
+      return () => mql.removeEventListener("change", callback);
+    },
+    getSnapshot: () => window.matchMedia(query).matches,
+  };
+}
+
+const desktopMediaStore = makeMediaStore(DESKTOP_MEDIA_QUERY);
+const tabletMediaStore = makeMediaStore(TABLET_ONLY_MEDIA_QUERY);
+
+function useIsDesktop(): boolean {
+  return useSyncExternalStore(
+    desktopMediaStore.subscribe,
+    desktopMediaStore.getSnapshot,
+    () => false
+  );
+}
+
+function useIsTablet(): boolean {
+  return useSyncExternalStore(
+    tabletMediaStore.subscribe,
+    tabletMediaStore.getSnapshot,
+    () => false
+  );
+}
 
 async function syncStateToCloudAndCache(
   state: GroupFundPersistedState,
@@ -67,15 +112,14 @@ async function syncStateToCloudAndCache(
 }
 
 function isAuthError(error: unknown): boolean {
-  if (error && typeof error === "object" && "code" in error) {
-    const code = (error as { code?: unknown }).code;
-    if (code === "functions/permission-denied") return true;
+  if (error instanceof ApiRequestError) {
+    return error.status === 401 || error.status === 403;
   }
   const msg = error instanceof Error ? error.message.toLowerCase() : "";
   return (
     msg.includes("admin authorization") ||
     msg.includes("admin session") ||
-    msg.includes("incorrect security pin")
+    msg.includes("invalid security pin")
   );
 }
 
@@ -104,13 +148,19 @@ function GroupFundAppInner() {
     null
   );
   const [hasSyncConflict, setHasSyncConflict] = useState(false);
+  const isDesktop = useIsDesktop();
+  const isTablet = useIsTablet();
   const [isOnline, setIsOnline] = useState(true);
+  const [lastSyncedAt, setLastSyncedAt] = useState<number | null>(null);
   const queuedWriteRef = useRef<PendingGroupFundWrite | null>(null);
   const lastSyncedAtRef = useRef<number | null>(null);
   const [view, setView] = useState<AppView | "member-details">("dashboard");
   const [memberReturnView, setMemberReturnView] = useState<AppView>("dashboard");
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsedOverride, setSidebarCollapsedOverride] = useState<
+    boolean | null
+  >(null);
+  const sidebarCollapsed = sidebarCollapsedOverride ?? isTablet;
   const [addMemberModalOpen, setAddMemberModalOpen] = useState(false);
   const activeMonthIndex = DEFAULT_ACTIVE_MONTH_INDEX;
   const [members, setMembers] = useState<Member[]>([]);
@@ -135,6 +185,7 @@ function GroupFundAppInner() {
           setTransactions(cached.state.transactions);
           setRemoteUpdatedAt(cached.updatedAt);
           lastSyncedAtRef.current = cached.lastSyncedAt;
+          setLastSyncedAt(cached.lastSyncedAt);
           setIsEmpty(false);
         }
         if (pending) {
@@ -177,6 +228,7 @@ function GroupFundAppInner() {
               : Date.now();
             if (!isFromCache) {
               lastSyncedAtRef.current = syncTime;
+              setLastSyncedAt(syncTime);
             }
             void cacheGroupFundData({
               state: remote,
@@ -310,6 +362,7 @@ function GroupFundAppInner() {
       }
       setRemoteUpdatedAt(newVersion);
       lastSyncedAtRef.current = syncedAt;
+      setLastSyncedAt(syncedAt);
       setMembers(state.members);
       setLoans(state.loans);
       setTransactions(state.transactions);
@@ -1101,16 +1154,340 @@ function GroupFundAppInner() {
                     subtitle: "12-Month Summary & Interest Pool",
                     onBack: () => openView("dashboard"),
                   }
-                : view === "settings"
+                : view === "interest"
                   ? {
-                      title: "Settings",
-                      subtitle: "Group Configuration & Alerts",
+                      title: "Interest Management",
+                      subtitle: "1% Monthly Loan Interest",
                       onBack: () => openView("dashboard"),
                     }
-                  : null;
+                  : view === "settings"
+                    ? {
+                        title: "Settings",
+                        subtitle: "Group Configuration & Alerts",
+                        onBack: () => openView("dashboard"),
+                      }
+                    : null;
+
+  const desktopHeaderMeta: {
+    title: string;
+    breadcrumbs: Array<{ label: string; onClick?: () => void }>;
+  } = selectedMember
+    ? {
+        title: selectedMember.name,
+        breadcrumbs: [
+          { label: "CTTC FUNDS", onClick: () => openView("dashboard") },
+          { label: "Members", onClick: () => openView("members") },
+          { label: selectedMember.name },
+        ],
+      }
+    : view === "members"
+      ? {
+          title: "Members",
+          breadcrumbs: [
+            { label: "CTTC FUNDS", onClick: () => openView("dashboard") },
+            { label: "Members" },
+          ],
+        }
+      : view === "new-payment"
+        ? {
+            title: "Fund Collection",
+            breadcrumbs: [
+              { label: "CTTC FUNDS", onClick: () => openView("dashboard") },
+              { label: "Fund Collection" },
+            ],
+          }
+        : view === "transactions"
+          ? {
+              title: "Transactions",
+              breadcrumbs: [
+                { label: "CTTC FUNDS", onClick: () => openView("dashboard") },
+                { label: "Transactions" },
+              ],
+            }
+          : view === "loan"
+            ? {
+                title: "Loans",
+                breadcrumbs: [
+                  { label: "CTTC FUNDS", onClick: () => openView("dashboard") },
+                  { label: "Loans" },
+                ],
+              }
+            : view === "create-loan"
+              ? {
+                  title: "Create Loan Management",
+                  breadcrumbs: [
+                    {
+                      label: "CTTC FUNDS",
+                      onClick: () => openView("dashboard"),
+                    },
+                    { label: "Loans", onClick: () => openView("loan") },
+                    { label: "Create Loan" },
+                  ],
+                }
+              : view === "interest"
+                ? {
+                    title: "Interest Management",
+                    breadcrumbs: [
+                      {
+                        label: "CTTC FUNDS",
+                        onClick: () => openView("dashboard"),
+                      },
+                      { label: "Interest Management" },
+                    ],
+                  }
+                : view === "reports"
+                  ? {
+                      title: "Reports & Analytics",
+                      breadcrumbs: [
+                        {
+                          label: "CTTC FUNDS",
+                          onClick: () => openView("dashboard"),
+                        },
+                        { label: "Reports" },
+                      ],
+                    }
+                  : view === "settings"
+                    ? {
+                        title: "Settings",
+                        breadcrumbs: [
+                          {
+                            label: "CTTC FUNDS",
+                            onClick: () => openView("dashboard"),
+                          },
+                          { label: "Settings" },
+                        ],
+                      }
+                    : {
+                        title: "Dashboard",
+                        breadcrumbs: [
+                          { label: "CTTC FUNDS" },
+                          { label: "Dashboard" },
+                        ],
+                      };
+
+  const statusBanners = (
+    <>
+      {isEmpty && (
+        <div className="mx-3 mt-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs font-semibold text-blue-900 sm:mx-5">
+          No group fund records found yet. Add a member to begin; subsequent
+          data will be saved securely.
+        </div>
+      )}
+      {!isOnline && (
+        <div className="mx-3 mt-3 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 sm:mx-5">
+          You are offline. Showing data saved on this device.
+        </div>
+      )}
+      {queuedWrite && (
+        <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-900 sm:mx-5">
+          <span>
+            {hasSyncConflict
+              ? "Cloud data changed; offline changes are preserved on this device and need review."
+              : "Changes are saved on this device and waiting to sync."}
+          </span>
+          {!hasSyncConflict && isOnline && (
+            <button
+              type="button"
+              onClick={() =>
+                requireAdmin((token) => {
+                  void executeCloudSave(
+                    queuedWrite.state,
+                    token,
+                    queuedWrite.expectedUpdatedAt
+                  );
+                })
+              }
+              className="rounded-lg border border-blue-300 bg-white px-3 py-1 font-bold hover:bg-blue-100 cursor-pointer"
+            >
+              Sync queued changes
+            </button>
+          )}
+        </div>
+      )}
+      {dataError && (
+        <div
+          role="alert"
+          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 sm:mx-5"
+        >
+          {dataError}
+        </div>
+      )}
+      {saveError && (
+        <div
+          role="alert"
+          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 sm:mx-5"
+        >
+          {saveError}
+        </div>
+      )}
+      {isSaving && (
+        <div className="mx-3 mt-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-800 sm:mx-5">
+          Saving changes…
+        </div>
+      )}
+    </>
+  );
 
   return (
-    <div className="min-h-screen w-full flex flex-col bg-[#eef5ff]">
+    <>
+      {/* ==================== DESKTOP & TABLET SHELL (>= 768px) ==================== */}
+      <div className="hidden md:flex min-h-screen w-full bg-slate-50 text-slate-900">
+        <DesktopSidebar
+          activeView={view}
+          isCollapsed={sidebarCollapsed}
+          onToggleCollapse={() =>
+            setSidebarCollapsedOverride((prev) => !(prev ?? isTablet))
+          }
+          onNavigate={openView}
+          activeLoansCount={activeLoansCount}
+          memberCount={members.length}
+        />
+
+        <div className="flex-1 min-w-0 flex flex-col">
+          <DesktopTopBar
+            title={desktopHeaderMeta.title}
+            breadcrumbs={desktopHeaderMeta.breadcrumbs}
+            members={sortedMembers}
+            loans={loans}
+            transactions={transactions}
+            activeMonthIndex={activeMonthIndex}
+            isOnline={isOnline}
+            isSaving={isSaving}
+            hasQueuedWrite={Boolean(queuedWrite)}
+            lastSyncedAt={lastSyncedAt}
+            onNavigate={openView}
+            onOpenMemberDetails={(id) =>
+              openMemberDetails(
+                id,
+                view === "member-details" ? memberReturnView : view
+              )
+            }
+          />
+
+          {statusBanners}
+
+          <main className="flex-1 min-w-0">
+            {view === "dashboard" && (
+              <DesktopDashboardView
+                members={sortedMembers}
+                loans={loans}
+                transactions={transactions}
+                onNavigate={openView}
+                onOpenMemberDetails={(id) => openMemberDetails(id, "dashboard")}
+              />
+            )}
+
+            {view === "members" && (
+              <DesktopMembersView
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                transactions={transactions}
+                loans={loans}
+                showAddModal={addMemberModalOpen && isDesktop}
+                onOpenAddModal={() => setAddMemberModalOpen(true)}
+                onCloseAddModal={() => setAddMemberModalOpen(false)}
+                onAddMember={handleAddMember}
+                onUpdateMember={handleUpdateMember}
+                onDeleteMember={handleDeleteMember}
+                onSelectMember={(id) => openMemberDetails(id, "members")}
+              />
+            )}
+
+            {view === "member-details" && selectedMember && (
+              <DesktopMemberDetailsView
+                member={selectedMember}
+                activeMonthIndex={activeMonthIndex}
+                transactions={transactions}
+                loans={loans}
+                onBack={() => openView(memberReturnView)}
+                onUpdateMember={handleUpdateMember}
+                onDeleteMember={handleDeleteMember}
+                onUpsertMonthPayment={handleUpsertMonthPayment}
+              />
+            )}
+
+            {view === "new-payment" && (
+              <DesktopFundCollectionView
+                key={activeMonthIndex}
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                loans={loans}
+                transactions={transactions}
+                onAddPayment={handleAddPayment}
+                onDeleteTransaction={handleDeleteTransaction}
+              />
+            )}
+
+            {view === "transactions" && (
+              <DesktopTransactionsView
+                transactions={transactions}
+                onNewPayment={() => openView("new-payment")}
+                onUpdateTransaction={handleUpdateTransaction}
+                onDeleteTransaction={handleDeleteTransaction}
+              />
+            )}
+
+            {view === "loan" && (
+              <DesktopLoansView
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                loans={loans}
+                transactions={transactions}
+                onRequestCreateLoan={() =>
+                  requireAdmin(() => openView("create-loan"))
+                }
+                onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+                onSettleLoan={handleSettleLoan}
+                onUpdateLoan={handleUpdateLoan}
+                onDeleteLoan={handleDeleteLoan}
+              />
+            )}
+
+            {view === "create-loan" && (
+              <CreateLoanView
+                key={activeMonthIndex}
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                loans={loans}
+                transactions={transactions}
+                onBack={() => openView("loan")}
+                onViewLoans={() => openView("loan")}
+                onCreateLoan={handleCreateLoan}
+                onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+                onSettleLoan={handleSettleLoan}
+                onUpdateLoan={handleUpdateLoan}
+                onDeleteLoan={handleDeleteLoan}
+              />
+            )}
+
+            {view === "interest" && (
+              <DesktopInterestView
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                loans={loans}
+                transactions={transactions}
+                onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+                onOpenMemberDetails={(id) => openMemberDetails(id, "interest")}
+              />
+            )}
+
+            {view === "reports" && (
+              <DesktopReportsView
+                members={sortedMembers}
+                activeMonthIndex={activeMonthIndex}
+                transactions={transactions}
+                loans={loans}
+                onOpenMemberDetails={(id) => openMemberDetails(id, "reports")}
+              />
+            )}
+
+            {view === "settings" && <DesktopSettingsView />}
+          </main>
+        </div>
+      </div>
+
+      {/* ==================== EXISTING MOBILE SHELL (< 768px, PRESERVED) ==================== */}
+      <div className="md:hidden min-h-screen w-full flex flex-col bg-[#eef5ff]">
       {/* Unified Sticky Top Header Bar */}
       <header className="sticky top-0 z-30 h-16 bg-gradient-to-r from-[#1e73f0] via-[#1258cf] to-[#0846b8] text-white px-3 sm:px-5 shadow-md flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -1132,7 +1509,9 @@ function GroupFundAppInner() {
               {/* Desktop Docked Sidebar Toggle */}
               <button
                 type="button"
-                onClick={() => setSidebarCollapsed((prev) => !prev)}
+                onClick={() =>
+                  setSidebarCollapsedOverride((prev) => !(prev ?? isTablet))
+                }
                 aria-label={
                   sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"
                 }
@@ -1264,66 +1643,9 @@ function GroupFundAppInner() {
         </div>
       </header>
 
-      {isEmpty && (
-        <div className="mx-3 mt-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900 sm:mx-5">
-          No group fund records found yet. Add a member to begin; subsequent
-          data will be saved securely.
-        </div>
-      )}
-      {!isOnline && (
-        <div className="mx-3 mt-3 rounded-xl border border-slate-300 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-700 sm:mx-5">
-          You are offline. Showing data saved on this device.
-        </div>
-      )}
-      {queuedWrite && (
-        <div className="mx-3 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900 sm:mx-5">
-          <span>
-            {hasSyncConflict
-              ? "Cloud data changed; offline changes are preserved on this device and need review."
-              : "Changes are saved on this device and waiting to sync."}
-          </span>
-          {!hasSyncConflict && isOnline && (
-            <button
-              type="button"
-              onClick={() =>
-                requireAdmin((token) => {
-                  void executeCloudSave(
-                    queuedWrite.state,
-                    token,
-                    queuedWrite.expectedUpdatedAt
-                  );
-                })
-              }
-              className="rounded-lg border border-amber-400 bg-white px-3 py-1 font-bold hover:bg-amber-100 cursor-pointer"
-            >
-              Sync queued changes
-            </button>
-          )}
-        </div>
-      )}
-      {dataError && (
-        <div
-          role="alert"
-          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-2 text-xs font-semibold text-red-800 sm:mx-5"
-        >
-          {dataError}
-        </div>
-      )}
-      {saveError && (
-        <div
-          role="alert"
-          className="mx-3 mt-3 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-800 sm:mx-5"
-        >
-          {saveError}
-        </div>
-      )}
-      {isSaving && (
-        <div className="mx-3 mt-3 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-semibold text-blue-800 sm:mx-5">
-          Saving changes…
-        </div>
-      )}
+      {statusBanners}
 
-      {/* Body: Collapsible Desktop Sidebar + Mobile Drawer + Active Content */}
+      {/* Body: Mobile Drawer + Active Content */}
       <div className="flex flex-1 min-w-0">
         <Sidebar
           activeView={view === "member-details" ? "members" : view}
@@ -1353,7 +1675,7 @@ function GroupFundAppInner() {
               activeMonthIndex={activeMonthIndex}
               transactions={transactions}
               loans={loans}
-              showAddModal={addMemberModalOpen}
+              showAddModal={addMemberModalOpen && !isDesktop}
               onCloseAddModal={() => setAddMemberModalOpen(false)}
               onAddMember={handleAddMember}
               onSelectMember={(id) => openMemberDetails(id, "members")}
@@ -1406,6 +1728,17 @@ function GroupFundAppInner() {
             />
           )}
 
+          {view === "interest" && (
+            <DesktopInterestView
+              members={sortedMembers}
+              activeMonthIndex={activeMonthIndex}
+              loans={loans}
+              transactions={transactions}
+              onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+              onOpenMemberDetails={(id) => openMemberDetails(id, "interest")}
+            />
+          )}
+
           {view === "new-payment" && (
             <NewPaymentView
               key={activeMonthIndex}
@@ -1441,5 +1774,6 @@ function GroupFundAppInner() {
         </div>
       </div>
     </div>
+    </>
   );
 }

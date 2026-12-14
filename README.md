@@ -20,34 +20,33 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
-## Firestore access
+## Firestore access & Server-side Admin PIN
 
 The app's group fund state is stored in the `cttc_funds/state` document. Reads
-are public as requested; direct Firestore client writes are denied. All
-application writes go through the callable Cloud Function, which checks the
-PIN on the server, rate-limits incorrect attempts, and uses a version check to
-avoid overwriting newer data.
+are public; direct Firestore client writes are denied by `firestore.rules`.
+All write operations go through Next.js server Route Handlers (`/api/admin/authorize`,
+`/api/admin/revoke`, and `/api/group-fund/save`) using `firebase-admin`, which
+verifies `FUND_ADMIN_PIN` on the server, rate-limits incorrect attempts, issues
+short-lived server-verified admin session tokens, and uses an optimistic version
+check to avoid overwriting newer data.
+
+Configure these environment variables locally (in `.env.local`, gitignored) and on
+your Next.js deployment host (e.g., Vercel):
+
+- `FUND_ADMIN_PIN` — the administrator PIN (at least 6 characters; do not commit to git)
+- `FIREBASE_SERVICE_ACCOUNT_JSON` — Firebase service account JSON string (or `FIREBASE_CLIENT_EMAIL` + `FIREBASE_PRIVATE_KEY`, or `GOOGLE_APPLICATION_CREDENTIALS`)
+- `FIREBASE_PROJECT_ID` — `cttc-funds` (optional, defaults to `cttc-funds`)
+
+Deploy the Firestore read-only rules:
+
+```bash
+firebase deploy --only firestore:rules --project cttc-funds
+```
 
 The app loads the shared state from IndexedDB at startup, then keeps one
 Firestore snapshot listener active to refresh the local cache in the background.
-The installed PWA caches its app shell and static assets for offline reopening.
-Changes submitted offline are kept in a local outbox; the PIN is never stored,
-so queued writes require PIN authorization when synchronized. If the cloud
-version changed meanwhile, the app keeps the queued state locally and does not
-overwrite the newer cloud record.
-
-Set a new secret PIN locally (at least 6 characters; do not put it in source
-code or send it in chat), then deploy the rules and function:
-
-```bash
-firebase functions:secrets:set FUND_ADMIN_PIN --project cttc-funds
-firebase deploy --only functions,firestore:rules --project cttc-funds
-```
-
-Cloud Functions deployment may require the Firebase project to use the
-pay-as-you-go (Blaze) plan. The app has no bundled member, loan, or transaction
-seed data; a first-time launch without a Firestore state starts empty, while
-subsequent launches use the saved local cache until synchronization succeeds.
+The installed PWA caches its app shell and static assets for offline read-only
+reopening.
 
 ## Learn More
 

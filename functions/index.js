@@ -44,10 +44,7 @@ function getAttemptDocument(ipAddress) {
 
 async function requireValidPin(candidate, ipAddress) {
   if (typeof candidate !== "string" || candidate.length > 128) {
-    throw new HttpsError(
-      "permission-denied",
-      "Incorrect security PIN. Please try again."
-    );
+    throw new HttpsError("permission-denied", "Invalid security PIN.");
   }
 
   const expectedPin = getConfiguredPin();
@@ -91,10 +88,7 @@ async function requireValidPin(candidate, ipAddress) {
   });
 
   if (!valid) {
-    throw new HttpsError(
-      "permission-denied",
-      "Incorrect security PIN. Please try again."
-    );
+    throw new HttpsError("permission-denied", "Invalid security PIN.");
   }
 }
 
@@ -153,7 +147,7 @@ function validateState(state) {
 }
 
 export const verifyWritePin = onCall(
-  { secrets: [adminPin], maxInstances: 5 },
+  { region: "us-central1", secrets: [adminPin], maxInstances: 5 },
   async (request) => {
     const { pin } = request.data || {};
     await requireValidPin(pin, request.rawRequest.ip);
@@ -162,7 +156,7 @@ export const verifyWritePin = onCall(
 );
 
 export const authorizeAdminSession = onCall(
-  { secrets: [adminPin], maxInstances: 5 },
+  { region: "us-central1", secrets: [adminPin], maxInstances: 5 },
   async (request) => {
     const { pin } = request.data || {};
     await requireValidPin(pin, request.rawRequest.ip);
@@ -179,7 +173,7 @@ export const authorizeAdminSession = onCall(
 );
 
 export const revokeAdminSession = onCall(
-  { maxInstances: 5 },
+  { region: "us-central1", maxInstances: 5 },
   async (request) => {
     const { sessionToken } = request.data || {};
     if (
@@ -194,7 +188,7 @@ export const revokeAdminSession = onCall(
 );
 
 export const saveGroupFundState = onCall(
-  { secrets: [adminPin], maxInstances: 5 },
+  { region: "us-central1", secrets: [adminPin], maxInstances: 5 },
   async (request) => {
     const { state, pin, sessionToken, expectedUpdatedAt } = request.data || {};
     if (!validateState(state)) {
