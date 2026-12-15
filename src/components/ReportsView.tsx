@@ -2,7 +2,6 @@
 
 import {
   CYCLE_MONTHS,
-  computeFundMetrics,
   downloadMembersCSV,
   formatINR,
   type Loan,
@@ -24,8 +23,6 @@ export function ReportsView({
   transactions,
   loans,
 }: ReportsViewProps) {
-  const metrics = computeFundMetrics(transactions, loans);
-  const memberCount = members.length;
   const monthlySharePool = members.reduce((sum, m) => sum + m.amount, 0);
 
   const tierMap = new Map<number, number>();
@@ -38,57 +35,6 @@ export function ReportsView({
     <div className="w-full bg-[#eef5ff]">
       <main className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4">
         <FundLoanSummaryStrip transactions={transactions} loans={loans} />
-
-        {/* Top Pool & Interest Summary */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          <div className="rounded-2xl bg-white border border-blue-200 p-4 shadow-sm">
-            <div className="text-xs font-bold text-[#0b2e7a]">
-              Total Collected Shares
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-[#082563] mt-1 tabular-nums">
-              {formatINR(metrics.totalCollectedShares)}
-            </div>
-            <div className="text-[11px] font-medium text-slate-500 mt-1">
-              {memberCount} members &bull; {formatINR(monthlySharePool)}/mo
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#f3e8ff] border border-purple-300 p-4 shadow-sm">
-            <div className="text-xs font-bold text-[#5b21b6]">
-              Interest Pool (1%/mo)
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-[#6d28d9] mt-1 tabular-nums">
-              {formatINR(metrics.totalInterestEarned)}
-            </div>
-            <div className="text-[11px] font-medium text-[#5b21b6] mt-1">
-              Cumulative loan interest earned
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#fff7dc] border border-amber-300 p-4 shadow-sm">
-            <div className="text-xs font-bold text-[#78350f]">
-              Active Loans Out
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-[#b45309] mt-1 tabular-nums">
-              {formatINR(metrics.activeUnpaidLoansTotal)}
-            </div>
-            <div className="text-[11px] font-medium text-[#78350f] mt-1">
-              {metrics.activeBorrowersCount} active borrower(s)
-            </div>
-          </div>
-
-          <div className="rounded-2xl bg-[#e7faed] border border-emerald-300 p-4 shadow-sm">
-            <div className="text-xs font-bold text-[#146c2e]">
-              Available Fund Cash
-            </div>
-            <div className="text-xl sm:text-2xl font-black text-[#127a2a] mt-1 tabular-nums">
-              {formatINR(metrics.availableCashBalance)}
-            </div>
-            <div className="text-[11px] font-medium text-[#15803d] mt-1">
-              Ready for new loans or payout
-            </div>
-          </div>
-        </div>
 
         {/* 12-Month Summary Table (Oct 2026 - Sep 2027) */}
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">
