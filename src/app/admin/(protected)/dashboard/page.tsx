@@ -44,7 +44,7 @@ export default function AdminDashboardPage() {
           onOpenMemberDetails={handleOpenMemberDetails}
           onAddMember={() => router.push("/admin/members?add=1")}
           onEditMember={(id) =>
-            router.push(`/admin/members?memberId=${id}&edit=1`)
+            router.push(`/admin/members?editId=${id}`)
           }
           onNavigate={handleNavigate}
         />

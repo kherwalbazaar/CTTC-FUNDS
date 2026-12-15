@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   CYCLE_MONTHS,
+  DEFAULT_MEMBER_MOBILE,
   computeMemberEntitlement,
   formatINR,
   getCycleMonth,
+  getMaxRecordableCycleMonthIndex,
   getMemberBillingForMonth,
+  getMemberMobile,
   type CycleMonth,
   type Loan,
   type Member,
@@ -25,6 +28,7 @@ interface DesktopMemberDetailsViewProps {
   onUpdateMember: (payload: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];
@@ -61,6 +65,11 @@ export function DesktopMemberDetailsView({
   onUpsertMonthPayment,
 }: DesktopMemberDetailsViewProps) {
   const { isAdmin, requireAdmin } = usePermissions();
+  const maxRecordableMonthIndex = useSyncExternalStore(
+    () => () => {},
+    () => getMaxRecordableCycleMonthIndex(activeMonthIndex),
+    () => Math.min(CYCLE_MONTHS.length, activeMonthIndex + 1)
+  );
   const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
   const entitlement = computeMemberEntitlement(member, transactions, loans);
   const memberTransactions = transactions.filter(
@@ -81,6 +90,7 @@ export function DesktopMemberDetailsView({
   const [searchQuery, setSearchQuery] = useState("");
   const [showEditMember, setShowEditMember] = useState(false);
   const [editName, setEditName] = useState(member.name);
+  const [editMobile, setEditMobile] = useState(getMemberMobile(member));
   const [editShare, setEditShare] = useState(String(member.amount));
   const [editNote, setEditNote] = useState(member.note);
   const [editStatus, setEditStatus] = useState<Member["status"]>(member.status);
@@ -170,6 +180,7 @@ export function DesktopMemberDetailsView({
     onUpdateMember({
       id: member.id,
       name: trimmedName,
+      mobile: editMobile.trim() || DEFAULT_MEMBER_MOBILE,
       amount: numericAmount,
       note: editNote.trim() || "Group fund member",
       status: editStatus,
@@ -223,17 +234,6 @@ export function DesktopMemberDetailsView({
       ),
     },
     {
-      key: "interest",
-      header: "1% Interest",
-      align: "right",
-      sortValue: (r) => r.interestAmount,
-      render: (r) => (
-        <span className="font-medium text-emerald-700 tabular-nums">
-          {formatINR(r.interestAmount)}
-        </span>
-      ),
-    },
-    {
       key: "loan",
       header: "Loan Issued",
       align: "right",
@@ -259,14 +259,6 @@ export function DesktopMemberDetailsView({
       ),
     },
     {
-      key: "mode",
-      header: "Mode",
-      align: "center",
-      render: (r) => (
-        <span className="text-slate-600">{r.monthTx?.method ?? "—"}</span>
-      ),
-    },
-    {
       key: "status",
       header: "Status",
       align: "center",
@@ -288,15 +280,30 @@ export function DesktopMemberDetailsView({
             key: "actions",
             header: "Action",
             align: "right" as const,
-            render: (r: MemberMonthRow) => (
-              <button
-                type="button"
-                onClick={() => openMonthModal(r.cm.index)}
-                className="rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
-              >
-                {r.isPaid ? "Edit" : "Record"}
-              </button>
-            ),
+            render: (r: MemberMonthRow) => {
+              const canRecord = r.isPaid || r.cm.index <= maxRecordableMonthIndex;
+              return (
+                <button
+                  type="button"
+                  disabled={!canRecord}
+                  title={
+                    canRecord
+                      ? r.isPaid
+                        ? `Edit ${r.cm.short}`
+                        : `Record ${r.cm.short}`
+                      : `Locked until ${r.cm.short} (1st–10th collection window)`
+                  }
+                  onClick={() => openMonthModal(r.cm.index)}
+                  className={
+                    canRecord
+                      ? "rounded-md border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-1 text-xs font-medium text-blue-700 cursor-pointer"
+                      : "rounded-md border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-400 cursor-not-allowed opacity-70"
+                  }
+                >
+                  {r.isPaid ? "Edit" : "Record"}
+                </button>
+              );
+            },
           },
         ]
       : []),
@@ -331,7 +338,13 @@ export function DesktopMemberDetailsView({
                   : "No any Loans"}
               </span>
             </div>
-            <p className="text-xs text-slate-500 mt-0.5">{member.note}</p>
+            <div className="flex flex-wrap items-center gap-2 mt-0.5 text-xs text-slate-500">
+              <span>{member.note}</span>
+              <span>&bull;</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-blue-700 tabular-nums">
+                {getMemberMobile(member)}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -342,6 +355,7 @@ export function DesktopMemberDetailsView({
               onClick={() =>
                 requireAdmin(() => {
                   setEditName(member.name);
+                  setEditMobile(getMemberMobile(member));
                   setEditShare(String(member.amount));
                   setEditNote(member.note);
                   setEditStatus(member.status);
@@ -470,6 +484,18 @@ export function DesktopMemberDetailsView({
                   value={editName}
                   onChange={(e) => setEditName(e.target.value)}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  value={editMobile}
+                  onChange={(e) => setEditMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -610,6 +636,18 @@ export function DesktopMemberDetailsView({
               </button>
             </div>
             <form onSubmit={handleMonthSubmit} className="p-5 space-y-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Mobile Number
+                </label>
+                <input
+                  type="tel"
+                  value={editMobile}
+                  onChange={(e) => setEditMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm tabular-nums"
+                />
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">

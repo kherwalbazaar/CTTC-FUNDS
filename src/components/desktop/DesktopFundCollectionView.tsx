@@ -53,9 +53,8 @@ export function DesktopFundCollectionView({
 
   const selectedMember =
     sortedMembers.find((m) => m.id === memberId) ?? sortedMembers[0];
-  const [customShare, setCustomShare] = useState<string>(
-    String(selectedMember?.amount ?? "")
-  );
+  const [customShare, setCustomShare] = useState<string | null>(null);
+  const effectiveShare = customShare ?? String(selectedMember?.amount ?? "");
 
   const interestDue = selectedMember
     ? getMemberInterestDueForMonth(
@@ -73,7 +72,7 @@ export function DesktopFundCollectionView({
           t.monthIndex === monthIndex
       )
     : false;
-  const numericShare = Number(customShare) || 0;
+  const numericShare = Number(effectiveShare) || 0;
   const totalPayable = numericShare + interestDue;
 
   const shareTransactions = useMemo(() => {
@@ -95,8 +94,7 @@ export function DesktopFundCollectionView({
 
   const handleMemberChange = (nextId: number) => {
     setMemberId(nextId);
-    const found = sortedMembers.find((m) => m.id === nextId);
-    if (found) setCustomShare(String(found.amount));
+    setCustomShare(null);
     setSubmittedInfo(null);
   };
 
@@ -316,7 +314,7 @@ export function DesktopFundCollectionView({
                 type="number"
                 min={1}
                 required
-                value={customShare}
+                value={effectiveShare}
                 onChange={(e) => setCustomShare(e.target.value)}
                 className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-bold text-slate-900 tabular-nums"
               />
@@ -354,7 +352,7 @@ export function DesktopFundCollectionView({
             </div>
 
             {alreadyPaid && (
-              <p className="rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs font-medium text-blue-700">
+              <p className="rounded-lg bg-emerald-50 border border-emerald-300 px-3 py-2 text-xs font-semibold text-emerald-800">
                 A payment is already recorded for this member and month.
               </p>
             )}
@@ -362,9 +360,13 @@ export function DesktopFundCollectionView({
             <button
               type="submit"
               disabled={!selectedMember || alreadyPaid}
-              className="w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className={
+                alreadyPaid
+                  ? "w-full rounded-lg bg-emerald-500 border border-emerald-600 text-white text-xs font-bold py-2.5 shadow-xs cursor-not-allowed"
+                  : "w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold py-2.5 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              }
             >
-              {alreadyPaid ? "Payment Already Recorded" : "Save Collection"}
+              {alreadyPaid ? "✓ Payment Already Recorded" : "Save Collection"}
             </button>
           </div>
         </form>

@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   CYCLE_MONTHS,
   computeMemberEntitlement,
   formatINR,
   getCycleMonth,
+  getMaxRecordableCycleMonthIndex,
   getMemberBillingForMonth,
+  getMemberMobile,
   type Loan,
   type Member,
   type PaymentMethod,
@@ -20,15 +22,6 @@ interface MemberDetailsViewProps {
   activeMonthIndex: number;
   transactions: Transaction[];
   loans: Loan[];
-  initialEditOpen?: boolean;
-  onUpdateMember?: (payload: {
-    id: number;
-    name: string;
-    amount: number;
-    note: string;
-    status: Member["status"];
-  }) => void;
-  onDeleteMember?: (memberId: number) => void;
   onUpsertMonthPayment?: (payload: {
     memberId: number;
     monthIndex: number;
@@ -44,12 +37,14 @@ export function MemberDetailsView({
   activeMonthIndex,
   transactions,
   loans,
-  initialEditOpen = false,
-  onUpdateMember,
-  onDeleteMember,
   onUpsertMonthPayment,
 }: MemberDetailsViewProps) {
   const { isAdmin, requireAdmin } = usePermissions();
+  const maxRecordableMonthIndex = useSyncExternalStore(
+    () => () => {},
+    () => getMaxRecordableCycleMonthIndex(activeMonthIndex),
+    () => Math.min(CYCLE_MONTHS.length, activeMonthIndex + 1)
+  );
   const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
   const entitlement = computeMemberEntitlement(member, transactions, loans);
   const isNegativeEntitlement = entitlement.youWillGet < 0;
@@ -66,15 +61,6 @@ export function MemberDetailsView({
     0
   );
 
-  // Edit Member modal state
-  const [showEditMember, setShowEditMember] = useState(initialEditOpen);
-  const [editName, setEditName] = useState(member.name);
-  const [editShare, setEditShare] = useState(String(member.amount));
-  const [editNote, setEditNote] = useState(member.note);
-  const [editStatus, setEditStatus] = useState<Member["status"]>(member.status);
-  const [editMemberError, setEditMemberError] = useState("");
-  const [showDeleteMember, setShowDeleteMember] = useState(false);
-
   // Month Payment/Interest edit modal state
   const [editingMonthIndex, setEditingMonthIndex] = useState<number | null>(null);
   const [monthShareInput, setMonthShareInput] = useState("");
@@ -82,40 +68,6 @@ export function MemberDetailsView({
   const [monthMethod, setMonthMethod] = useState<PaymentMethod>("UPI");
   const [monthNote, setMonthNote] = useState("");
   const [monthError, setMonthError] = useState("");
-
-  const openEditMemberModal = () => {
-    requireAdmin(() => {
-      setEditName(member.name);
-      setEditShare(String(member.amount));
-      setEditNote(member.note);
-      setEditStatus(member.status);
-      setEditMemberError("");
-      setShowEditMember(true);
-    });
-  };
-
-  const handleEditMemberSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!onUpdateMember) return;
-    const trimmedName = editName.trim();
-    const numericAmount = Number(editShare) || 0;
-    if (!trimmedName) {
-      setEditMemberError("Member name is required.");
-      return;
-    }
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setEditMemberError("Monthly share fee must be greater than ₹0.");
-      return;
-    }
-    onUpdateMember({
-      id: member.id,
-      name: trimmedName,
-      amount: numericAmount,
-      note: editNote.trim() || "Group fund member",
-      status: editStatus,
-    });
-    setShowEditMember(false);
-  };
 
   const openMonthPaymentModal = (monthIndex: number) => {
     requireAdmin(() => {
@@ -162,6 +114,30 @@ export function MemberDetailsView({
   return (
     <div className="w-full bg-[#edf4ff] min-h-[calc(100vh-4rem)]">
       <main className="w-full px-3 sm:px-5 py-3 sm:py-5 space-y-3 sm:space-y-4 max-w-4xl mx-auto">
+        {/* Member Contact & Note Strip */}
+        <div className="rounded-xl bg-white border border-blue-200/90 px-3.5 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-semibold text-slate-600 truncate">
+            {member.note}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#e6f0ff] border border-blue-200 px-2.5 py-0.5 text-[11px] font-bold text-[#0c3582] tabular-nums whitespace-nowrap">
+            <svg
+              className="w-3.5 h-3.5 shrink-0"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <span>{getMemberMobile(member)}</span>
+          </span>
+        </div>
+
         {/* Member Summary Metrics */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
           <div className="rounded-xl bg-[#e7faed] border border-emerald-200 p-2.5 text-center">
@@ -225,29 +201,6 @@ export function MemberDetailsView({
           </div>
         </div>
 
-        {isAdmin && (onUpdateMember || onDeleteMember) && (
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            {onUpdateMember && (
-              <button
-                type="button"
-                onClick={openEditMemberModal}
-                className="rounded-full bg-white border border-blue-200 hover:bg-blue-50 text-[#0c3582] text-xs font-bold px-3.5 py-1.5 shadow-2xs transition cursor-pointer"
-              >
-                Edit Member
-              </button>
-            )}
-            {onDeleteMember && (
-              <button
-                type="button"
-                onClick={() => requireAdmin(() => setShowDeleteMember(true))}
-                className="rounded-full bg-red-50 border border-red-200 hover:bg-red-100 text-red-700 text-xs font-bold px-3.5 py-1.5 shadow-2xs transition cursor-pointer"
-              >
-                Delete Member
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Member 12-Month Payment History */}
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">
           <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white px-4 py-2.5 flex items-center justify-between">
@@ -293,6 +246,7 @@ export function MemberDetailsView({
               const displayTotal = monthTx
                 ? monthTx.shareAmount + monthTx.interestAmount
                 : monthBilling.totalPayable;
+              const canRecord = isPaid || cm.index <= maxRecordableMonthIndex;
 
               return (
                 <div
@@ -334,8 +288,20 @@ export function MemberDetailsView({
                     <div className="flex justify-end">
                       <button
                         type="button"
+                        disabled={!canRecord}
+                        title={
+                          canRecord
+                            ? isPaid
+                              ? `Edit ${cm.short}`
+                              : `Record ${cm.short}`
+                            : `Locked until ${cm.short} (1st–10th collection window)`
+                        }
                         onClick={() => openMonthPaymentModal(cm.index)}
-                        className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0c3582] cursor-pointer"
+                        className={
+                          canRecord
+                            ? "rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold text-[#0c3582] cursor-pointer"
+                            : "rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-400 cursor-not-allowed opacity-70"
+                        }
                       >
                         {isPaid ? "Edit" : "Record"}
                       </button>
@@ -347,178 +313,6 @@ export function MemberDetailsView({
           </div>
         </section>
       </main>
-
-      {showEditMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="edit-member-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
-            onClick={() => setShowEditMember(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-md rounded-3xl bg-white border border-blue-200 shadow-2xl overflow-hidden">
-            <div className="bg-gradient-to-r from-[#1e73f0] to-[#0846b8] text-white px-5 py-3.5 flex items-center justify-between">
-              <h3 id="edit-member-title" className="text-sm font-extrabold">
-                Edit Member Details
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowEditMember(false)}
-                aria-label="Close modal"
-                className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-            <form onSubmit={handleEditMemberSubmit} className="p-5 space-y-3.5">
-              <div>
-                <label
-                  htmlFor="edit-member-name"
-                  className="block text-xs font-bold text-[#0c3582] mb-1"
-                >
-                  Member Full Name
-                </label>
-                <input
-                  id="edit-member-name"
-                  type="text"
-                  required
-                  value={editName}
-                  onChange={(e) => {
-                    setEditName(e.target.value);
-                    setEditMemberError("");
-                  }}
-                  className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="edit-member-share"
-                    className="block text-xs font-bold text-[#0c3582] mb-1"
-                  >
-                    Share Fee (₹)
-                  </label>
-                  <input
-                    id="edit-member-share"
-                    type="number"
-                    min={1}
-                    required
-                    value={editShare}
-                    onChange={(e) => {
-                      setEditShare(e.target.value);
-                      setEditMemberError("");
-                    }}
-                    className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-bold text-slate-900 tabular-nums"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="edit-member-status"
-                    className="block text-xs font-bold text-[#0c3582] mb-1"
-                  >
-                    Status
-                  </label>
-                  <select
-                    id="edit-member-status"
-                    value={editStatus}
-                    onChange={(e) =>
-                      setEditStatus(e.target.value as Member["status"])
-                    }
-                    className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800"
-                  >
-                    <option value="Paid">Paid</option>
-                    <option value="Pending">Pending</option>
-                  </select>
-                </div>
-              </div>
-              <div>
-                <label
-                  htmlFor="edit-member-note"
-                  className="block text-xs font-bold text-[#0c3582] mb-1"
-                >
-                  Note
-                </label>
-                <input
-                  id="edit-member-note"
-                  type="text"
-                  value={editNote}
-                  onChange={(e) => setEditNote(e.target.value)}
-                  className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800"
-                />
-              </div>
-              {editMemberError && (
-                <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs font-semibold text-red-700">
-                  {editMemberError}
-                </p>
-              )}
-              <div className="flex justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowEditMember(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] text-white text-xs font-extrabold shadow-sm cursor-pointer"
-                >
-                  Save Member
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {showDeleteMember && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-member-title"
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-        >
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
-            onClick={() => setShowDeleteMember(false)}
-            aria-hidden="true"
-          />
-          <div className="relative z-10 w-full max-w-sm rounded-3xl bg-white border border-red-200 shadow-2xl p-5 space-y-4">
-            <div>
-              <h3 id="delete-member-title" className="text-base font-extrabold text-red-700">
-                Delete Member?
-              </h3>
-              <p className="text-xs text-slate-600 mt-1">
-                Delete <strong>{member.name}</strong> and their associated
-                records? This action cannot be undone.
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowDeleteMember(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onDeleteMember?.(member.id);
-                  setShowDeleteMember(false);
-                }}
-                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer"
-              >
-                Delete Member
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {editingMonthIndex !== null && (
         <div

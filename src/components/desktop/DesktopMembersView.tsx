@@ -2,7 +2,9 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import {
+  DEFAULT_MEMBER_MOBILE,
   formatINR,
+  getMemberMobile,
   type Loan,
   type Member,
   type Transaction,
@@ -24,12 +26,13 @@ interface DesktopMembersViewProps {
   onOpenAddModal: () => void;
   onCloseAddModal: () => void;
   onAddMember: (
-    payload: { name: string; amount: number; note: string },
+    payload: { name: string; mobile?: string; amount: number; note: string },
     onSaved?: () => void
   ) => void;
   onUpdateMember: (payload: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];
@@ -62,6 +65,7 @@ export function DesktopMembersView({
 
   // Add Member state
   const [memberName, setMemberName] = useState("");
+  const [memberMobile, setMemberMobile] = useState(DEFAULT_MEMBER_MOBILE);
   const [shareAmountInput, setShareAmountInput] = useState("2000");
   const [memberNote, setMemberNote] = useState("");
   const [addError, setAddError] = useState("");
@@ -69,6 +73,7 @@ export function DesktopMembersView({
   // Edit Member state
   const [editingMember, setEditingMember] = useState<Member | null>(null);
   const [editName, setEditName] = useState("");
+  const [editMobile, setEditMobile] = useState(DEFAULT_MEMBER_MOBILE);
   const [editShare, setEditShare] = useState("");
   const [editNote, setEditNote] = useState("");
   const [editStatus, setEditStatus] = useState<Member["status"]>("Paid");
@@ -93,7 +98,8 @@ export function DesktopMembersView({
     return contributionRows.filter((row) => {
       const matchesName =
         row.member.name.toLowerCase().includes(q) ||
-        row.member.note.toLowerCase().includes(q);
+        row.member.note.toLowerCase().includes(q) ||
+        getMemberMobile(row.member).toLowerCase().includes(q);
       const matchesFilter =
         tierFilter === "all" ||
         (tierFilter === "high" && row.monthlyShare >= 3000) ||
@@ -124,6 +130,7 @@ export function DesktopMembersView({
     onAddMember(
       {
         name: trimmedName,
+        mobile: memberMobile.trim() || DEFAULT_MEMBER_MOBILE,
         amount: numericAmount,
         note: memberNote.trim() || "Group fund member",
       },
@@ -132,6 +139,7 @@ export function DesktopMembersView({
           `Added ${trimmedName} with ${formatINR(numericAmount)}/month share fee.`
         );
         setMemberName("");
+        setMemberMobile(DEFAULT_MEMBER_MOBILE);
         setShareAmountInput("2000");
         setMemberNote("");
         setAddError("");
@@ -156,6 +164,7 @@ export function DesktopMembersView({
     onUpdateMember({
       id: editingMember.id,
       name: trimmedName,
+      mobile: editMobile.trim() || DEFAULT_MEMBER_MOBILE,
       amount: numericAmount,
       note: editNote.trim() || "Group fund member",
       status: editStatus,
@@ -185,6 +194,16 @@ export function DesktopMembersView({
             {row.member.note}
           </div>
         </div>
+      ),
+    },
+    {
+      key: "mobile",
+      header: "Mobile",
+      sortValue: (row) => getMemberMobile(row.member),
+      render: (row) => (
+        <span className="font-medium text-slate-700 tabular-nums whitespace-nowrap">
+          {getMemberMobile(row.member)}
+        </span>
       ),
     },
     {
@@ -262,6 +281,7 @@ export function DesktopMembersView({
                   requireAdmin(() => {
                     setEditingMember(row.member);
                     setEditName(row.member.name);
+                    setEditMobile(getMemberMobile(row.member));
                     setEditShare(String(row.member.amount));
                     setEditNote(row.member.note);
                     setEditStatus(row.member.status);
@@ -335,7 +355,7 @@ export function DesktopMembersView({
         rowKey={(row) => row.member.id}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Search members by name or note..."
+        searchPlaceholder="Search members by name, mobile, or note..."
         defaultSortKey="share"
         defaultSortDirection="desc"
         onRowClick={(row) => onSelectMember(row.member.id)}
@@ -429,6 +449,22 @@ export function DesktopMembersView({
                   }}
                   placeholder="Enter member name"
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="desktop-add-mobile"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Mobile Number
+                </label>
+                <input
+                  id="desktop-add-mobile"
+                  type="tel"
+                  value={memberMobile}
+                  onChange={(e) => setMemberMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
                 />
               </div>
               <div>
@@ -551,6 +587,22 @@ export function DesktopMembersView({
                     setEditError("");
                   }}
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="desktop-edit-mobile"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Mobile Number
+                </label>
+                <input
+                  id="desktop-edit-mobile"
+                  type="tel"
+                  value={editMobile}
+                  onChange={(e) => setEditMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-900 tabular-nums"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">

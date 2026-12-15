@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   CYCLE_MONTHS,
   DEFAULT_ACTIVE_MONTH_INDEX,
+  DEFAULT_MEMBER_MOBILE,
   allocateInterestAcrossLoans,
   computeFundMetrics,
   computeMonthlyInterest,
@@ -590,10 +591,12 @@ function GroupFundAppInner({
   const handleAddMember = (
     {
       name,
+      mobile,
       amount,
       note,
     }: {
       name: string;
+      mobile?: string;
       amount: number;
       note: string;
     },
@@ -604,6 +607,7 @@ function GroupFundAppInner({
     const newMember: Member = {
       id: nextId,
       name: name.trim(),
+      mobile: mobile?.trim() || DEFAULT_MEMBER_MOBILE,
       amount,
       status: "Pending",
       note: note.trim() || "Group fund member",
@@ -627,18 +631,29 @@ function GroupFundAppInner({
   const handleUpdateMember = ({
     id,
     name,
+    mobile,
     amount,
     note,
     status,
   }: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];
   }) => {
     const nextMembers = members.map((m) =>
-      m.id === id ? { ...m, name, amount, note, status } : m
+      m.id === id
+        ? {
+            ...m,
+            name,
+            mobile: mobile?.trim() || m.mobile?.trim() || DEFAULT_MEMBER_MOBILE,
+            amount,
+            note,
+            status,
+          }
+        : m
     );
     const nextLoans = loans.map((l) =>
       l.memberId === id ? { ...l, memberName: name } : l
@@ -1981,8 +1996,6 @@ function GroupFundAppInner({
               activeMonthIndex={activeMonthIndex}
               transactions={transactions}
               loans={loans}
-              onUpdateMember={handleUpdateMember}
-              onDeleteMember={handleDeleteMember}
               onUpsertMonthPayment={handleUpsertMonthPayment}
             />
           )}

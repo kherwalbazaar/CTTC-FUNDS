@@ -1,9 +1,26 @@
 export interface Member {
   id: number;
   name: string;
+  mobile?: string;
   amount: number;
   status: "Paid" | "Pending";
   note: string;
+}
+
+export const DEFAULT_MEMBER_MOBILE = "+91 xxxxxx1234";
+
+export function formatMemberMobile(raw?: string): string {
+  const cleaned = raw?.trim();
+  if (!cleaned) return DEFAULT_MEMBER_MOBILE;
+  if (cleaned.startsWith("+")) return cleaned;
+  if (/^91\s*\d/.test(cleaned) && cleaned.replace(/\D/g, "").length === 12) {
+    return `+91 ${cleaned.replace(/^91\s*/, "")}`;
+  }
+  return `+91 ${cleaned}`;
+}
+
+export function getMemberMobile(member: Pick<Member, "mobile">): string {
+  return formatMemberMobile(member.mobile);
 }
 
 export type PaymentMethod = "UPI" | "Bank Transfer" | "Cash";
@@ -78,6 +95,30 @@ export function getCycleMonth(index: number): CycleMonth {
     CYCLE_MONTHS.find((m) => m.index === index) ??
     CYCLE_MONTHS[DEFAULT_ACTIVE_MONTH_INDEX - 1]
   );
+}
+
+/**
+ * Returns the highest cycle month index whose pending "Record" action is active.
+ * Past/current months remain active; once the 1st–10th collection window passes
+ * (day > 10), the immediate next month opens while long-distance months stay locked.
+ */
+export function getMaxRecordableCycleMonthIndex(
+  activeMonthIndex: number = DEFAULT_ACTIVE_MONTH_INDEX,
+  now: Date = new Date()
+): number {
+  const code = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}`;
+  const calendarMatch = CYCLE_MONTHS.find((m) => m.code === code);
+  const lastCode = CYCLE_MONTHS[CYCLE_MONTHS.length - 1].code;
+
+  let currentCycleIndex = activeMonthIndex;
+  if (calendarMatch) {
+    currentCycleIndex = Math.max(activeMonthIndex, calendarMatch.index);
+  } else if (code > lastCode) {
+    currentCycleIndex = CYCLE_MONTHS.length;
+  }
+
+  const nextMonthUnlocked = now.getDate() > 10 ? 1 : 0;
+  return Math.min(CYCLE_MONTHS.length, currentCycleIndex + nextMonthUnlocked);
 }
 
 export function computeMonthlyInterest(principal: number): number {
@@ -314,6 +355,7 @@ export function downloadMembersCSV(
     [
       "Sl. No.",
       "Member Name",
+      "Mobile Number",
       "Monthly Share Fee (INR)",
       "Active Loan (INR)",
       "1% Monthly Interest (INR)",
@@ -326,6 +368,7 @@ export function downloadMembersCSV(
       return [
         idx + 1,
         `"${m.name}"`,
+        `"${getMemberMobile(m)}"`,
         billing.shareFee,
         billing.activeLoanPrincipalTotal,
         billing.loanInterest,

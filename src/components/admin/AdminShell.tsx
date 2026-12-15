@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useState, type ReactNode } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { Suspense, useState, type ReactNode } from "react";
+import { getCycleMonth, getMemberBillingForMonth } from "@/data/members";
 import {
   CommunityEmblem,
   GroupUsersIcon,
@@ -80,6 +81,162 @@ function getPageTitle(pathname: string): string {
   return match?.label ?? "Admin Panel";
 }
 
+function AdminHeaderBar({
+  pageTitle,
+  isDashboard,
+  onOpenMobileMenu,
+  isOnline,
+  isSaving,
+  adminLoginId,
+  adminRole,
+  onLogout,
+}: {
+  pageTitle: string;
+  isDashboard: boolean;
+  onOpenMobileMenu: () => void;
+  isOnline: boolean;
+  isSaving: boolean;
+  adminLoginId: string;
+  adminRole: string;
+  onLogout: () => void;
+}) {
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const { sortedMembers, activeMonthIndex, loans } = useAdminWorkspace();
+
+  const memberIdParam = pathname.startsWith("/admin/members")
+    ? searchParams.get("memberId")
+    : null;
+  const parsedMemberId = memberIdParam ? Number(memberIdParam) : null;
+  const selectedMember =
+    parsedMemberId && Number.isFinite(parsedMemberId)
+      ? sortedMembers.find((m) => m.id === parsedMemberId) ?? null
+      : null;
+  const selectedMemberRank = selectedMember
+    ? sortedMembers.findIndex((m) => m.id === selectedMember.id) + 1
+    : null;
+  const selectedMemberBilling = selectedMember
+    ? getMemberBillingForMonth(selectedMember, activeMonthIndex, loans)
+    : null;
+
+  return (
+    <>
+      <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+        {isDashboard ? (
+          <button
+            type="button"
+            onClick={onOpenMobileMenu}
+            aria-label="Open admin menu"
+            className="md:hidden p-1.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
+          >
+            <HamburgerIcon className="w-6 h-6" />
+          </button>
+        ) : (
+          <Link
+            href={selectedMember ? "/admin/members" : "/admin/dashboard"}
+            aria-label={
+              selectedMember ? "Back to Members" : "Back to Admin Dashboard"
+            }
+            className="md:hidden p-1.5 rounded-xl bg-white hover:bg-blue-50 text-[#0a2c7a] shadow-sm transition shrink-0"
+          >
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.6"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M19 12H5M12 19l-7-7 7-7" />
+            </svg>
+          </Link>
+        )}
+
+        {selectedMember ? (
+          <>
+            <div className="md:hidden leading-tight min-w-0">
+              <h1 className="text-[16px] sm:text-[19px] font-black italic tracking-tight drop-shadow-sm truncate">
+                {selectedMember.name}
+              </h1>
+              <div className="text-[9.5px] sm:text-[10px] font-medium italic text-amber-300 tracking-wide truncate">
+                Member #{selectedMemberRank} &bull;{" "}
+                {getCycleMonth(activeMonthIndex).short}
+              </div>
+            </div>
+            <div className="hidden md:block min-w-0">
+              <div className="text-[11px] text-blue-100 truncate">
+                CTTC FUNDS &rsaquo; Admin Panel
+              </div>
+              <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+                {pageTitle}
+              </h1>
+            </div>
+          </>
+        ) : (
+          <div className="min-w-0">
+            <div className="text-[11px] text-blue-100 truncate">
+              CTTC FUNDS &rsaquo; Admin Panel
+            </div>
+            <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+              {pageTitle}
+            </h1>
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+        {selectedMember && selectedMemberBilling && (
+          <div className="md:hidden shrink-0">
+            {selectedMemberBilling.activeLoans.length > 0 ? (
+              <span className="bg-amber-100 text-amber-900 border border-amber-300 text-[10.5px] font-bold px-2.5 py-1 rounded-full shadow-sm whitespace-nowrap">
+                {`${selectedMemberBilling.activeLoans.length}Loans`}
+              </span>
+            ) : (
+              <span className="bg-white/15 text-white border border-white/25 text-[10.5px] font-bold px-2.5 py-1 rounded-full shadow-sm whitespace-nowrap">
+                No any Loans
+              </span>
+            )}
+          </div>
+        )}
+
+        <span
+          className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
+            isOnline
+              ? "bg-emerald-500/20 border-emerald-300/60 text-white"
+              : "bg-slate-800/40 border-white/25 text-blue-100"
+          }`}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              isOnline ? "bg-emerald-300" : "bg-slate-300"
+            }`}
+          />
+          <span>{isSaving ? "Saving..." : isOnline ? "Synced" : "Offline"}</span>
+        </span>
+
+        <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-xs font-semibold">
+          <ShieldLockIcon className="w-3.5 h-3.5 text-emerald-300" />
+          <span>
+            {adminLoginId} ({adminRole})
+          </span>
+        </span>
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className={`${
+            selectedMember ? "hidden md:inline-flex" : "inline-flex"
+          } rounded-lg bg-white text-[#0a2c7a] hover:bg-blue-50 px-3 py-1.5 text-xs font-bold shadow-2xs transition cursor-pointer`}
+        >
+          Logout
+        </button>
+      </div>
+    </>
+  );
+}
+
 export function AdminShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { lockAdminMode } = usePermissions();
@@ -143,14 +300,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
         })}
 
         <div className="pt-4 mt-3 border-t border-slate-200 space-y-1">
-          <Link
-            href="/"
-            onClick={onItemClick}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-medium text-emerald-700 hover:bg-emerald-50 transition"
-          >
-            <span>&larr;</span>
-            <span>Public Site (View-Only)</span>
-          </Link>
           <button
             type="button"
             onClick={() => {
@@ -160,7 +309,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-[13px] font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer text-left"
           >
             <ShieldLockIcon className="w-4 h-4" />
-            <span>Sign Out</span>
+            <span>Exit</span>
           </button>
         </div>
       </nav>
@@ -189,78 +338,30 @@ export function AdminShell({ children }: { children: ReactNode }) {
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Admin Top Header */}
-        <header className="sticky top-0 z-20 h-16 bg-gradient-to-r from-[#0a2c7a] via-[#1258cf] to-[#1976f2] text-white px-4 sm:px-6 flex items-center justify-between gap-3 shadow-sm">
-          <div className="flex items-center gap-3 min-w-0">
-            {isDashboard ? (
-              <button
-                type="button"
-                onClick={() => setMobileMenuOpen(true)}
-                aria-label="Open admin menu"
-                className="md:hidden p-1.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
-              >
-                <HamburgerIcon className="w-6 h-6" />
-              </button>
-            ) : (
-              <Link
-                href="/admin/dashboard"
-                aria-label="Back to Admin Dashboard"
-                className="md:hidden p-1.5 rounded-xl bg-white hover:bg-blue-50 text-[#0a2c7a] shadow-sm transition shrink-0"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                >
-                  <path d="M19 12H5M12 19l-7-7 7-7" />
-                </svg>
-              </Link>
-            )}
-            <div className="min-w-0">
-              <div className="text-[11px] text-blue-100 truncate">
-                CTTC FUNDS &rsaquo; Admin Panel
+        <header className="sticky top-0 z-20 h-16 bg-gradient-to-r from-[#0a2c7a] via-[#1258cf] to-[#1976f2] text-white px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-3 shadow-sm">
+          <Suspense
+            fallback={
+              <div className="flex-1 min-w-0">
+                <div className="text-[11px] text-blue-100 truncate">
+                  CTTC FUNDS &rsaquo; Admin Panel
+                </div>
+                <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
+                  {pageTitle}
+                </h1>
               </div>
-              <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">
-                {pageTitle}
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <span
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold border ${
-                isOnline
-                  ? "bg-emerald-500/20 border-emerald-300/60 text-white"
-                  : "bg-slate-800/40 border-white/25 text-blue-100"
-              }`}
-            >
-              <span
-                className={`w-1.5 h-1.5 rounded-full ${
-                  isOnline ? "bg-emerald-300" : "bg-slate-300"
-                }`}
-              />
-              <span>{isSaving ? "Saving..." : isOnline ? "Synced" : "Offline"}</span>
-            </span>
-
-            <span className="hidden lg:inline-flex items-center gap-1.5 rounded-full bg-white/15 border border-white/25 px-3 py-1 text-xs font-semibold">
-              <ShieldLockIcon className="w-3.5 h-3.5 text-emerald-300" />
-              <span>
-                {adminLoginId} ({adminRole})
-              </span>
-            </span>
-
-            <button
-              type="button"
-              onClick={lockAdminMode}
-              className="rounded-lg bg-white text-[#0a2c7a] hover:bg-blue-50 px-3 py-1.5 text-xs font-bold shadow-2xs transition cursor-pointer"
-            >
-              Logout
-            </button>
-          </div>
+            }
+          >
+            <AdminHeaderBar
+              pageTitle={pageTitle}
+              isDashboard={isDashboard}
+              onOpenMobileMenu={() => setMobileMenuOpen(true)}
+              isOnline={isOnline}
+              isSaving={isSaving}
+              adminLoginId={adminLoginId}
+              adminRole={adminRole}
+              onLogout={lockAdminMode}
+            />
+          </Suspense>
         </header>
 
         {/* Status Banners */}

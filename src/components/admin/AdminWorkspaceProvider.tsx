@@ -69,12 +69,13 @@ interface AdminWorkspaceContextValue {
   dataError: string;
   saveError: string;
   handleAddMember: (
-    payload: { name: string; amount: number; note: string },
+    payload: { name: string; mobile?: string; amount: number; note: string },
     onSaved?: () => void
   ) => void;
   handleUpdateMember: (payload: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];

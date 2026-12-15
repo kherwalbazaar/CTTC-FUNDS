@@ -5,21 +5,19 @@ import {
   computeFundMetrics,
   computeMonthlyInterest,
   formatINR,
-  getCycleMonth,
   type Loan,
   type Member,
   type PaymentMethod,
   type Transaction,
 } from "@/data/members";
-import { usePermissions } from "@/lib/permissions";
 import { DesktopTable, type DesktopTableColumn } from "./DesktopTable";
 
 interface DesktopInterestViewProps {
   members: Member[];
-  activeMonthIndex: number;
+  activeMonthIndex?: number;
   loans: Loan[];
   transactions: Transaction[];
-  onRecordLoanMonthlyPayment: (payload: {
+  onRecordLoanMonthlyPayment?: (payload: {
     loanId: string;
     monthIndex: number;
     method: PaymentMethod;
@@ -29,13 +27,10 @@ interface DesktopInterestViewProps {
 
 export function DesktopInterestView({
   members,
-  activeMonthIndex,
   loans,
   transactions,
-  onRecordLoanMonthlyPayment,
   onOpenMemberDetails,
 }: DesktopInterestViewProps) {
-  const { isAdmin, requireAdmin } = usePermissions();
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "Active" | "Settled">(
     "all"
@@ -46,7 +41,6 @@ export function DesktopInterestView({
   const expectedMonthlyInterest = computeMonthlyInterest(
     metrics.activeUnpaidLoansTotal
   );
-  const activeMonthLabel = getCycleMonth(activeMonthIndex).short;
 
   const filteredLoans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -65,6 +59,9 @@ export function DesktopInterestView({
     {
       key: "loanId",
       header: "Loan ID",
+      align: "left",
+      headerClassName: "w-1/5",
+      cellClassName: "w-1/5",
       sortValue: (l) => l.id,
       render: (l) => (
         <span className="font-semibold text-blue-700 tabular-nums whitespace-nowrap">
@@ -75,12 +72,15 @@ export function DesktopInterestView({
     {
       key: "member",
       header: "Member",
+      align: "center",
+      headerClassName: "w-1/5",
+      cellClassName: "w-1/5",
       sortValue: (l) => l.memberName,
       render: (l) => (
         <button
           type="button"
           onClick={() => onOpenMemberDetails(l.memberId)}
-          className="font-semibold text-slate-900 hover:text-blue-700 text-left cursor-pointer"
+          className="font-semibold text-slate-900 hover:text-blue-700 text-center cursor-pointer whitespace-nowrap"
         >
           {l.memberName}
         </button>
@@ -89,28 +89,22 @@ export function DesktopInterestView({
     {
       key: "principal",
       header: "Principal",
-      align: "right",
+      align: "center",
+      headerClassName: "w-1/5",
+      cellClassName: "w-1/5",
       sortValue: (l) => l.principal,
       render: (l) => (
-        <span className="font-medium text-slate-800 tabular-nums">
+        <span className="font-medium text-slate-800 tabular-nums whitespace-nowrap">
           {formatINR(l.principal)}
-        </span>
-      ),
-    },
-    {
-      key: "monthlyInterest",
-      header: "1% Monthly Rate",
-      align: "right",
-      sortValue: (l) => l.monthlyInterest,
-      render: (l) => (
-        <span className="font-semibold text-blue-700 tabular-nums">
-          {formatINR(l.monthlyInterest)}/mo
         </span>
       ),
     },
     {
       key: "startMonth",
       header: "Starts From",
+      align: "center",
+      headerClassName: "w-1/5",
+      cellClassName: "w-1/5",
       sortValue: (l) => l.interestStartMonthIndex,
       render: (l) => (
         <span className="text-slate-700 whitespace-nowrap">
@@ -119,87 +113,18 @@ export function DesktopInterestView({
       ),
     },
     {
-      key: "monthsPaid",
-      header: "Months Paid",
-      align: "center",
-      sortValue: (l) => l.monthsInterestPaid,
-      render: (l) => (
-        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
-          {l.monthsInterestPaid}
-        </span>
-      ),
-    },
-    {
       key: "collected",
       header: "Interest Collected",
       align: "right",
+      headerClassName: "w-1/5",
+      cellClassName: "w-1/5",
       sortValue: (l) => l.interestPaidTotal,
       render: (l) => (
-        <span className="font-bold text-emerald-700 tabular-nums">
+        <span className="font-bold text-emerald-700 tabular-nums whitespace-nowrap">
           {formatINR(l.interestPaidTotal)}
         </span>
       ),
     },
-    {
-      key: "status",
-      header: "Status",
-      align: "center",
-      sortValue: (l) => l.status,
-      render: (l) =>
-        l.status === "Active" ? (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold">
-            Active
-          </span>
-        ) : (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
-            Settled
-          </span>
-        ),
-    },
-    ...(isAdmin
-      ? [
-          {
-            key: "action",
-            header: "Action",
-            align: "right" as const,
-            render: (l: Loan) => {
-              const alreadyPaid = transactions.some(
-                (t) =>
-                  t.kind === "share" &&
-                  t.memberId === l.memberId &&
-                  t.monthIndex === activeMonthIndex
-              );
-              const canRecord =
-                l.status === "Active" &&
-                activeMonthIndex > l.issueMonthIndex &&
-                !alreadyPaid;
-
-              return l.status === "Active" ? (
-                <button
-                  type="button"
-                  disabled={!canRecord}
-                  onClick={() =>
-                    requireAdmin(() =>
-                      onRecordLoanMonthlyPayment({
-                        loanId: l.id,
-                        monthIndex: activeMonthIndex,
-                        method: l.method,
-                      })
-                    )
-                  }
-                  className="rounded-md bg-emerald-600 hover:bg-emerald-700 px-2.5 py-1 text-[11px] font-semibold text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-                >
-                  {alreadyPaid
-                    ? `Paid (${activeMonthLabel})`
-                    : `Collect (${activeMonthLabel})`}
-                </button>
-              ) : (
-                <span className="text-[11px] text-slate-400">Completed</span>
-              );
-            },
-          },
-        ]
-      : []),
   ];
 
   const totalMembersCount = members.length;

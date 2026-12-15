@@ -1,5 +1,6 @@
 import {
   CYCLE_MONTHS,
+  DEFAULT_MEMBER_MOBILE,
   allocateInterestAcrossLoans,
   computeFundMetrics,
   computeMonthlyInterest,
@@ -20,13 +21,14 @@ export interface FundStateSnapshot {
 
 export function addMemberMutation(
   state: FundStateSnapshot,
-  payload: { name: string; amount: number; note: string }
+  payload: { name: string; mobile?: string; amount: number; note: string }
 ): FundStateSnapshot {
   const nextId =
     state.members.reduce((maxId, m) => Math.max(maxId, m.id), 0) + 1;
   const newMember: Member = {
     id: nextId,
     name: payload.name.trim(),
+    mobile: payload.mobile?.trim() || DEFAULT_MEMBER_MOBILE,
     amount: payload.amount,
     status: "Pending",
     note: payload.note.trim() || "Group fund member",
@@ -43,6 +45,7 @@ export function updateMemberMutation(
   payload: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];
@@ -54,6 +57,7 @@ export function updateMemberMutation(
         ? {
             ...m,
             name: payload.name,
+            mobile: payload.mobile?.trim() || m.mobile?.trim() || DEFAULT_MEMBER_MOBILE,
             amount: payload.amount,
             note: payload.note,
             status: payload.status,

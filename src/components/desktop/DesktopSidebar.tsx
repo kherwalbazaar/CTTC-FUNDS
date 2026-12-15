@@ -59,23 +59,6 @@ export function DesktopSidebar({
       icon: <GroupUsersIcon className="w-4 h-4 fill-current" />,
     },
     {
-      id: "new-payment",
-      label: "Fund Collection",
-      icon: (
-        <svg
-          className="w-4 h-4"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.1"
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="9" />
-          <path d="M9 8h6M9 11.5h6M11 11.5c1.8 0 2.5 1 2.5 2.2 0 1.4-1.1 2.3-2.5 2.3H9.5l3.5 3.5" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      ),
-    },
-    {
       id: "transactions",
       label: "Transactions",
       icon: <TransactionsIcon className="w-4 h-4" />,

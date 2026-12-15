@@ -40,31 +40,25 @@ function AdminMembersContent() {
   const paramMemberIdRaw = searchParams.get("memberId");
   const paramMemberId = paramMemberIdRaw ? Number(paramMemberIdRaw) : null;
   const paramAdd = searchParams.get("add") === "1";
-  const paramEdit = searchParams.get("edit") === "1";
-
-  const [showAddModal, setShowAddModal] = useState(paramAdd);
-  const [selectedMemberId, setSelectedMemberId] = useState<number | null>(
-    paramMemberId && Number.isFinite(paramMemberId) ? paramMemberId : null
-  );
-
-  const effectiveSelectedId =
-    selectedMemberId ??
-    (paramMemberId && Number.isFinite(paramMemberId) ? paramMemberId : null);
-
-  const selectedMember =
-    effectiveSelectedId !== null
-      ? sortedMembers.find((m) => m.id === effectiveSelectedId) ?? null
+  const paramEditIdRaw = searchParams.get("editId");
+  const paramEditId =
+    paramEditIdRaw && Number.isFinite(Number(paramEditIdRaw))
+      ? Number(paramEditIdRaw)
       : null;
 
-  const clearParams = () => {
-    if (paramMemberIdRaw || paramAdd || paramEdit) {
-      router.replace("/admin/members");
-    }
+  const [showAddModal, setShowAddModal] = useState(paramAdd);
+
+  const selectedMember =
+    paramMemberId && Number.isFinite(paramMemberId)
+      ? sortedMembers.find((m) => m.id === paramMemberId) ?? null
+      : null;
+
+  const handleSelectMember = (id: number) => {
+    router.push(`/admin/members?memberId=${id}`);
   };
 
   const handleBackToList = () => {
-    setSelectedMemberId(null);
-    clearParams();
+    router.replace("/admin/members");
   };
 
   const handleCloseAdd = () => {
@@ -93,32 +87,13 @@ function AdminMembersContent() {
           />
         </div>
         <div className="md:hidden">
-          <div className="bg-[#e6f0ff] border-b border-blue-200 px-3 py-2 flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={handleBackToList}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white border border-blue-200 px-3 py-1 text-xs font-bold text-[#0a2c7a] shadow-2xs cursor-pointer"
-            >
-              <span>&larr;</span>
-              <span>All Members</span>
-            </button>
-            <span className="text-xs font-extrabold text-[#0a2c7a] truncate">
-              {selectedMember.name}
-            </span>
-          </div>
           <MemberDetailsView
-            key={`${selectedMember.id}-${paramEdit ? "edit" : "view"}`}
+            key={selectedMember.id}
             member={selectedMember}
             members={sortedMembers}
             activeMonthIndex={activeMonthIndex}
             transactions={transactions}
             loans={loans}
-            initialEditOpen={paramEdit}
-            onUpdateMember={handleUpdateMember}
-            onDeleteMember={(id) => {
-              handleDeleteMember(id);
-              handleBackToList();
-            }}
             onUpsertMonthPayment={handleUpsertMonthPayment}
           />
         </div>
@@ -140,11 +115,12 @@ function AdminMembersContent() {
           onAddMember={handleAddMember}
           onUpdateMember={handleUpdateMember}
           onDeleteMember={handleDeleteMember}
-          onSelectMember={(id) => setSelectedMemberId(id)}
+          onSelectMember={handleSelectMember}
         />
       </div>
       <div className="md:hidden">
         <MembersListView
+          key={paramEditId ?? "list"}
           members={sortedMembers}
           activeMonthIndex={activeMonthIndex}
           transactions={transactions}
@@ -155,7 +131,13 @@ function AdminMembersContent() {
           onAddMember={handleAddMember}
           onUpdateMember={handleUpdateMember}
           onDeleteMember={handleDeleteMember}
-          onSelectMember={(id) => setSelectedMemberId(id)}
+          initialEditMemberId={paramEditId}
+          onClearInitialEdit={() => {
+            if (paramEditIdRaw) {
+              router.replace("/admin/members");
+            }
+          }}
+          onSelectMember={handleSelectMember}
         />
       </div>
     </>

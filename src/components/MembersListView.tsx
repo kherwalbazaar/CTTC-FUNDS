@@ -3,8 +3,10 @@
 import { useState, type FormEvent } from "react";
 import {
   DEFAULT_ACTIVE_MONTH_INDEX,
+  DEFAULT_MEMBER_MOBILE,
   formatINR,
   getMemberBillingForMonth,
+  getMemberMobile,
   type Loan,
   type Member,
   type Transaction,
@@ -22,17 +24,20 @@ interface MembersListViewProps {
   onOpenAddModal?: () => void;
   onCloseAddModal: () => void;
   onAddMember: (
-    payload: { name: string; amount: number; note: string },
+    payload: { name: string; mobile?: string; amount: number; note: string },
     onSaved?: () => void
   ) => void;
   onUpdateMember?: (payload: {
     id: number;
     name: string;
+    mobile?: string;
     amount: number;
     note: string;
     status: Member["status"];
   }) => void;
   onDeleteMember?: (memberId: number) => void;
+  initialEditMemberId?: number | null;
+  onClearInitialEdit?: () => void;
   onSelectMember: (id: number) => void;
 }
 
@@ -49,23 +54,38 @@ export function MembersListView({
   onAddMember,
   onUpdateMember,
   onDeleteMember,
+  initialEditMemberId = null,
+  onClearInitialEdit,
   onSelectMember,
 }: MembersListViewProps) {
   const { isAdmin, requireAdmin } = usePermissions();
+  const initialEditTarget = initialEditMemberId
+    ? members.find((m) => m.id === initialEditMemberId) ?? null
+    : null;
   const [searchQuery, setSearchQuery] = useState("");
   const [highShareOnly, setHighShareOnly] = useState(false);
   const [internalAddOpen, setInternalAddOpen] = useState(false);
   const [memberName, setMemberName] = useState("");
+  const [memberMobile, setMemberMobile] = useState(DEFAULT_MEMBER_MOBILE);
   const [shareAmountInput, setShareAmountInput] = useState("2000");
   const [memberNote, setMemberNote] = useState("");
   const [formError, setFormError] = useState("");
   const [addedBanner, setAddedBanner] = useState<string | null>(null);
 
-  const [editingMember, setEditingMember] = useState<Member | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editShare, setEditShare] = useState("");
-  const [editNote, setEditNote] = useState("");
-  const [editStatus, setEditStatus] = useState<Member["status"]>("Paid");
+  const [editingMember, setEditingMember] = useState<Member | null>(
+    initialEditTarget
+  );
+  const [editName, setEditName] = useState(initialEditTarget?.name ?? "");
+  const [editMobile, setEditMobile] = useState(
+    initialEditTarget ? getMemberMobile(initialEditTarget) : DEFAULT_MEMBER_MOBILE
+  );
+  const [editShare, setEditShare] = useState(
+    initialEditTarget ? String(initialEditTarget.amount) : ""
+  );
+  const [editNote, setEditNote] = useState(initialEditTarget?.note ?? "");
+  const [editStatus, setEditStatus] = useState<Member["status"]>(
+    initialEditTarget?.status ?? "Paid"
+  );
   const [editError, setEditError] = useState("");
   const [deletingMember, setDeletingMember] = useState<Member | null>(null);
   const [openMenuMemberId, setOpenMenuMemberId] = useState<number | null>(null);
@@ -75,7 +95,9 @@ export function MembersListView({
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredMembers = sortedMembers.filter((m) => {
-    const matchesName = m.name.toLowerCase().includes(normalizedQuery);
+    const matchesName =
+      m.name.toLowerCase().includes(normalizedQuery) ||
+      getMemberMobile(m).toLowerCase().includes(normalizedQuery);
     const matchesShare = !highShareOnly || m.amount >= 3000;
     return matchesName && matchesShare;
   });
@@ -102,6 +124,7 @@ export function MembersListView({
     requireAdmin(() => {
       setEditingMember(m);
       setEditName(m.name);
+      setEditMobile(getMemberMobile(m));
       setEditShare(String(m.amount));
       setEditNote(m.note);
       setEditStatus(m.status);
@@ -125,12 +148,14 @@ export function MembersListView({
     onUpdateMember({
       id: editingMember.id,
       name: trimmedName,
+      mobile: editMobile.trim() || DEFAULT_MEMBER_MOBILE,
       amount: numericAmount,
       note: editNote.trim() || "Group fund member",
       status: editStatus,
     });
     setAddedBanner(`Updated ${trimmedName} (${formatINR(numericAmount)}/month).`);
     setEditingMember(null);
+    onClearInitialEdit?.();
   };
 
   const handleAddSubmit = (e: FormEvent) => {
@@ -150,6 +175,7 @@ export function MembersListView({
     onAddMember(
       {
         name: trimmedName,
+        mobile: memberMobile.trim() || DEFAULT_MEMBER_MOBILE,
         amount: numericAmount,
         note: memberNote.trim() || "Group fund member",
       },
@@ -158,6 +184,7 @@ export function MembersListView({
           `Added ${trimmedName} with ${formatINR(numericAmount)}/month share fee.`
         );
         setMemberName("");
+        setMemberMobile(DEFAULT_MEMBER_MOBILE);
         setShareAmountInput("2000");
         setMemberNote("");
         setFormError("");
@@ -293,16 +320,21 @@ export function MembersListView({
                       : "grid-cols-[1.55fr_0.9fr_0.9fr_0.65fr]"
                   } gap-1 sm:gap-2 items-center px-2.5 sm:px-5 py-2.5 text-xs sm:text-sm odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/90 cursor-pointer transition`}
                 >
-                  <div className="flex items-center gap-1 min-w-0">
-                    <span className="font-medium text-[#0a2c7a] tabular-nums shrink-0">
-                      {idx + 1}.
-                    </span>
-                    <span
-                      className="font-semibold text-[#111827] truncate"
-                      title={m.name}
-                    >
-                      {m.name}
-                    </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1 min-w-0">
+                      <span className="font-medium text-[#0a2c7a] tabular-nums shrink-0">
+                        {idx + 1}.
+                      </span>
+                      <span
+                        className="font-semibold text-[#111827] truncate"
+                        title={m.name}
+                      >
+                        {m.name}
+                      </span>
+                    </div>
+                    <div className="text-[10px] sm:text-[11px] font-medium text-slate-500 pl-4 truncate tabular-nums">
+                      {getMemberMobile(m)}
+                    </div>
                   </div>
                   <div className="text-right">
                     <span className="inline-block bg-[#d9e9ff] text-[#0c3582] text-[10.5px] sm:text-xs font-bold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums whitespace-nowrap">
@@ -546,6 +578,23 @@ export function MembersListView({
 
               <div>
                 <label
+                  htmlFor="add-member-mobile"
+                  className="block text-xs font-bold text-[#0c3582] mb-1"
+                >
+                  Mobile Number
+                </label>
+                <input
+                  id="add-member-mobile"
+                  type="tel"
+                  value={memberMobile}
+                  onChange={(e) => setMemberMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+
+              <div>
+                <label
                   htmlFor="add-member-share"
                   className="block text-xs font-bold text-[#0c3582] mb-1"
                 >
@@ -637,7 +686,10 @@ export function MembersListView({
         >
           <div
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]"
-            onClick={() => setEditingMember(null)}
+            onClick={() => {
+              setEditingMember(null);
+              onClearInitialEdit?.();
+            }}
             aria-hidden="true"
           />
           <div className="relative z-10 w-full max-w-md rounded-3xl bg-white border border-blue-200 shadow-2xl overflow-hidden">
@@ -647,7 +699,10 @@ export function MembersListView({
               </h2>
               <button
                 type="button"
-                onClick={() => setEditingMember(null)}
+                onClick={() => {
+                  setEditingMember(null);
+                  onClearInitialEdit?.();
+                }}
                 aria-label="Close modal"
                 className="p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
               >
@@ -672,6 +727,23 @@ export function MembersListView({
                     setEditError("");
                   }}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="list-edit-member-mobile"
+                  className="block text-xs font-bold text-[#0c3582] mb-1"
+                >
+                  Mobile Number
+                </label>
+                <input
+                  id="list-edit-member-mobile"
+                  type="tel"
+                  value={editMobile}
+                  onChange={(e) => setEditMobile(e.target.value)}
+                  placeholder={DEFAULT_MEMBER_MOBILE}
+                  className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-400"
                 />
               </div>
 
@@ -758,7 +830,10 @@ export function MembersListView({
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => setEditingMember(null)}
+                    onClick={() => {
+                      setEditingMember(null);
+                      onClearInitialEdit?.();
+                    }}
                     className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
                     Cancel

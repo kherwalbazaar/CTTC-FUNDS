@@ -280,9 +280,13 @@ export function NewPaymentView({
               <button
                 type="submit"
                 disabled={alreadyPaid}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold shadow-sm transition cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+                className={
+                  alreadyPaid
+                    ? "px-5 py-2.5 rounded-xl bg-emerald-500 border border-emerald-600 text-white text-xs font-extrabold shadow-xs cursor-not-allowed"
+                    : "px-5 py-2.5 rounded-xl bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold shadow-sm transition cursor-pointer"
+                }
               >
-                {alreadyPaid ? "Payment Recorded" : "Save Payment"}
+                {alreadyPaid ? "✓ Payment Recorded" : "Save Payment"}
               </button>
             </div>
           </div>

@@ -340,7 +340,7 @@ export function DesktopTopBar({
                   type="button"
                   onClick={() => {
                     setNotifOpen(false);
-                    onNavigate("new-payment");
+                    onNavigate("members");
                   }}
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-slate-50 cursor-pointer"
                 >
