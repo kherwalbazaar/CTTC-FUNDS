@@ -20,6 +20,7 @@ interface MemberDetailsViewProps {
   activeMonthIndex: number;
   transactions: Transaction[];
   loans: Loan[];
+  initialEditOpen?: boolean;
   onUpdateMember?: (payload: {
     id: number;
     name: string;
@@ -43,6 +44,7 @@ export function MemberDetailsView({
   activeMonthIndex,
   transactions,
   loans,
+  initialEditOpen = false,
   onUpdateMember,
   onDeleteMember,
   onUpsertMonthPayment,
@@ -65,7 +67,7 @@ export function MemberDetailsView({
   );
 
   // Edit Member modal state
-  const [showEditMember, setShowEditMember] = useState(false);
+  const [showEditMember, setShowEditMember] = useState(initialEditOpen);
   const [editName, setEditName] = useState(member.name);
   const [editShare, setEditShare] = useState(String(member.amount));
   const [editNote, setEditNote] = useState(member.note);

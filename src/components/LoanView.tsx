@@ -36,6 +36,8 @@ interface LoanViewProps {
     note: string;
   }) => void;
   onDeleteLoan?: (loanId: string) => void;
+  onApproveLoan?: (loanId: string) => void;
+  onRejectLoan?: (loanId: string) => void;
 }
 
 export function LoanView({
@@ -48,8 +50,10 @@ export function LoanView({
   onSettleLoan,
   onUpdateLoan,
   onDeleteLoan,
+  onApproveLoan,
+  onRejectLoan,
 }: LoanViewProps) {
-  const { isAdmin } = usePermissions();
+  const { isAdmin, requireAdmin } = usePermissions();
   const metrics = computeFundMetrics(transactions, loans);
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [filterTab, setFilterTab] = useState<"Active" | "Settled" | "All">("All");
@@ -71,7 +75,7 @@ export function LoanView({
         {/* Top Loan Summary Strip (3 Horizontal Compact Cards) */}
         <FundLoanSummaryStrip transactions={transactions} loans={loans} />
 
-        {/* Controls Bar: Animated Sliding Filter Tabs */}
+        {/* Controls Bar: Animated Sliding Filter Tabs + Admin Create Loan */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           {(() => {
             const tabs = [
@@ -87,7 +91,7 @@ export function LoanView({
               tabs.findIndex((t) => t.id === filterTab)
             );
             return (
-              <div className="relative grid grid-cols-3 w-full max-w-md rounded-full bg-white border border-blue-200 p-1 shadow-2xs">
+              <div className="relative grid grid-cols-3 flex-1 min-w-[260px] max-w-md rounded-full bg-white border border-blue-200 p-1 shadow-2xs">
                 <span
                   aria-hidden="true"
                   className="absolute top-1 bottom-1 left-1 w-[calc((100%-0.5rem)/3)] rounded-full bg-gradient-to-b from-[#1e73f0] to-[#0846b8] shadow-xs transition-transform duration-500 ease-in-out"
@@ -113,6 +117,16 @@ export function LoanView({
               </div>
             );
           })()}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => requireAdmin(onRequestCreateLoan)}
+              className="shrink-0 bg-gradient-to-b from-[#1e88ff] to-[#0b5ed7] hover:brightness-105 text-white text-xs font-extrabold px-3.5 py-2 rounded-full shadow-sm transition cursor-pointer whitespace-nowrap"
+            >
+              + Create Loan
+            </button>
+          )}
         </div>
 
         {/* Loans List */}
@@ -154,6 +168,8 @@ export function LoanView({
               onSettleLoan={onSettleLoan}
               onUpdateLoan={onUpdateLoan}
               onDeleteLoan={onDeleteLoan}
+              onApproveLoan={onApproveLoan}
+              onRejectLoan={onRejectLoan}
             />
           </section>
         )}

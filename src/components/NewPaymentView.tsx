@@ -42,7 +42,7 @@ export function NewPaymentView({
   onViewTransactions,
 }: NewPaymentViewProps) {
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
-  const [memberId, setMemberId] = useState<number>(sortedMembers[0]?.id ?? 1);
+  const [memberId, setMemberId] = useState<number>(sortedMembers[0]?.id ?? 0);
   const [monthIndex, setMonthIndex] = useState<number>(activeMonthIndex);
   const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [note, setNote] = useState<string>("Monthly share contribution");
@@ -50,32 +50,32 @@ export function NewPaymentView({
 
   const selectedMember =
     sortedMembers.find((m) => m.id === memberId) ?? sortedMembers[0];
-  const interestDue = getMemberInterestDueForMonth(
-    selectedMember,
-    monthIndex,
-    loans,
-    transactions
-  );
-  const alreadyPaid = transactions.some(
-    (transaction) =>
-      transaction.kind === "share" &&
-      transaction.memberId === memberId &&
-      transaction.monthIndex === monthIndex
-  );
-  const [customShare, setCustomShare] = useState<string>(
-    String(selectedMember?.amount ?? "")
-  );
+  const interestDue = selectedMember
+    ? getMemberInterestDueForMonth(
+        selectedMember,
+        monthIndex,
+        loans,
+        transactions
+      )
+    : 0;
+  const alreadyPaid = selectedMember
+    ? transactions.some(
+        (transaction) =>
+          transaction.kind === "share" &&
+          transaction.memberId === selectedMember.id &&
+          transaction.monthIndex === monthIndex
+      )
+    : false;
+  const [customShare, setCustomShare] = useState<string | null>(null);
+  const effectiveShare = customShare ?? String(selectedMember?.amount ?? "");
 
   const handleMemberChange = (nextId: number) => {
     setMemberId(nextId);
-    const member = sortedMembers.find((m) => m.id === nextId);
-    if (member) {
-      setCustomShare(String(member.amount));
-    }
+    setCustomShare(null);
     setSubmittedInfo(null);
   };
 
-  const numericShare = Number(customShare) || 0;
+  const numericShare = Number(effectiveShare) || 0;
   const totalPayable = numericShare + interestDue;
 
   const handleSubmit = (e: FormEvent) => {
@@ -91,7 +91,7 @@ export function NewPaymentView({
 
     onAddPayment(
       {
-        memberId,
+        memberId: selectedMember.id,
         monthIndex,
         shareAmount: numericShare,
         interestAmount: interestDue,
@@ -152,7 +152,7 @@ export function NewPaymentView({
                 </label>
                 <select
                   id="payment-member"
-                  value={memberId}
+                  value={selectedMember?.id ?? 0}
                   onChange={(e) => handleMemberChange(Number(e.target.value))}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
                 >
@@ -207,7 +207,7 @@ export function NewPaymentView({
                   type="number"
                   min={1}
                   required
-                  value={customShare}
+                  value={effectiveShare}
                   onChange={(e) => setCustomShare(e.target.value)}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm font-black text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-blue-400"
                 />

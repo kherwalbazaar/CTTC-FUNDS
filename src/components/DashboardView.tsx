@@ -11,6 +11,7 @@ import {
   type Member,
   type Transaction,
 } from "@/data/members";
+import { usePermissions } from "@/lib/permissions";
 import {
   GroupUsersIcon,
   LoanBagHandIcon,
@@ -81,6 +82,8 @@ interface DashboardViewProps {
   loans: Loan[];
   onOpenMemberDetails: (memberId: number) => void;
   onNavigate: (view: AppView) => void;
+  onAddMember?: () => void;
+  onEditMember?: (memberId: number) => void;
 }
 
 export function DashboardView({
@@ -90,7 +93,10 @@ export function DashboardView({
   loans,
   onOpenMemberDetails,
   onNavigate,
+  onAddMember,
+  onEditMember,
 }: DashboardViewProps) {
+  const { isAdmin } = usePermissions();
   const activeMonth = getCycleMonth(activeMonthIndex);
   const metrics = computeFundMetrics(transactions, loans);
   const totalLoanAmount = loans.reduce((sum, l) => sum + l.principal, 0);
@@ -316,13 +322,22 @@ export function DashboardView({
 
         {/* Member List Card (Clicking any member opens Member Details) */}
         <section className="rounded-2xl bg-white border border-blue-300/90 shadow-md overflow-hidden">
-          <div className="bg-gradient-to-r from-[#1976f2] to-[#0e58cf] px-3.5 py-2.5 flex items-center justify-between text-white">
-            <div className="flex items-center gap-2">
+          <div className="bg-gradient-to-r from-[#1976f2] to-[#0e58cf] px-3.5 py-2.5 flex items-center justify-between gap-2 text-white">
+            <div className="flex items-center gap-2 min-w-0">
               <GroupUsersIcon className="w-6 h-5 fill-white shrink-0" />
-              <h2 className="text-[14px] font-normal tracking-tight">
+              <h2 className="text-[14px] font-normal tracking-tight truncate">
                 Member List ({totalMembers} Members)
               </h2>
             </div>
+            {isAdmin && onAddMember && (
+              <button
+                type="button"
+                onClick={onAddMember}
+                className="rounded-full bg-white hover:bg-blue-50 text-[#0a2c7a] text-[10.5px] font-extrabold px-2.5 py-1 shadow-2xs transition cursor-pointer whitespace-nowrap shrink-0"
+              >
+                + Add
+              </button>
+            )}
           </div>
 
           <div className="divide-y divide-slate-200/90 bg-white">
@@ -341,19 +356,31 @@ export function DashboardView({
                   : totalLoanPrincipal;
               const isSettledLoan =
                 billing.activeLoanPrincipalTotal === 0 && totalLoanPrincipal > 0;
+              const showInlineEdit = isAdmin && Boolean(onEditMember);
               return (
-                <button
+                <div
                   key={m.id}
-                  type="button"
                   onClick={() => onOpenMemberDetails(m.id)}
-                  className="w-full text-left grid grid-cols-[1fr_72px_94px] sm:grid-cols-[1fr_96px_126px] items-center gap-1.5 sm:gap-2 odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/90 px-2.5 sm:px-4 py-2 transition cursor-pointer"
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onOpenMemberDetails(m.id);
+                    }
+                  }}
+                  className={`w-full text-left grid ${
+                    showInlineEdit
+                      ? "grid-cols-[1fr_68px_84px_auto] sm:grid-cols-[1fr_96px_126px_auto]"
+                      : "grid-cols-[1fr_72px_94px] sm:grid-cols-[1fr_96px_126px]"
+                  } items-center gap-1.5 sm:gap-2 odd:bg-white even:bg-[#f6faff] hover:bg-blue-50/90 px-2.5 sm:px-4 py-2 transition cursor-pointer`}
                 >
                   <div className="flex items-center gap-1 min-w-0">
-                    <span className="text-xs sm:text-[13px] font-light text-[#0a2c7a] tabular-nums shrink-0">
+                    <span className="text-xs sm:text-[13px] font-medium text-[#0a2c7a] tabular-nums shrink-0">
                       {idx + 1}.
                     </span>
                     <span
-                      className="text-xs sm:text-[13px] font-light text-[#111827] truncate"
+                      className="text-xs sm:text-[13px] font-semibold text-[#111827] truncate"
                       title={m.name}
                     >
                       {m.name}
@@ -384,7 +411,20 @@ export function DashboardView({
                       </span>
                     ) : null}
                   </div>
-                </button>
+
+                  {showInlineEdit && onEditMember && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEditMember(m.id);
+                      }}
+                      className="rounded-full border border-blue-200 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#0c3582] cursor-pointer whitespace-nowrap"
+                    >
+                      Edit
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

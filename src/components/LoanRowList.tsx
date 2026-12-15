@@ -34,6 +34,8 @@ interface LoanRowListProps {
     note: string;
   }) => void;
   onDeleteLoan?: (loanId: string) => void;
+  onApproveLoan?: (loanId: string) => void;
+  onRejectLoan?: (loanId: string) => void;
 }
 
 export function LoanRowList({
@@ -46,6 +48,8 @@ export function LoanRowList({
   onSettleLoan,
   onUpdateLoan,
   onDeleteLoan,
+  onApproveLoan,
+  onRejectLoan,
 }: LoanRowListProps) {
   const { isAdmin, requireAdmin } = usePermissions();
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
@@ -144,8 +148,37 @@ export function LoanRowList({
                 {monthlyBilling ? formatINR(monthlyBilling.totalPayable) : "—"}
               </div>
               {isAdmin &&
-                (loan.status === "Active" || onUpdateLoan || onDeleteLoan) && (
+                (loan.status === "Active" ||
+                  loan.status === "Pending Approval" ||
+                  onUpdateLoan ||
+                  onDeleteLoan) && (
                   <div className="col-span-4 flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 border-t border-slate-100 pt-2">
+                    {loan.status === "Pending Approval" && (
+                      <>
+                        {onApproveLoan && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              requireAdmin(() => onApproveLoan(loan.id))
+                            }
+                            className="rounded-full bg-emerald-600 hover:bg-emerald-700 px-3 py-1 text-[10px] sm:text-xs font-bold text-white cursor-pointer"
+                          >
+                            Approve
+                          </button>
+                        )}
+                        {onRejectLoan && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              requireAdmin(() => onRejectLoan(loan.id))
+                            }
+                            className="rounded-full bg-red-600 hover:bg-red-700 px-3 py-1 text-[10px] sm:text-xs font-bold text-white cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        )}
+                      </>
+                    )}
                     {loan.status === "Active" && (
                       <>
                         <button

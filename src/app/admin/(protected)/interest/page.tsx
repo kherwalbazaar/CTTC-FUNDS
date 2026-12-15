@@ -2,12 +2,14 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import { useAdminWorkspace } from "@/components/admin/AdminWorkspaceProvider";
 import { DesktopInterestView } from "@/components/desktop/DesktopInterestView";
 import type { FundRulesConfig } from "@/lib/server-admin";
 
 export default function AdminInterestPage() {
   const router = useRouter();
+  const { startProcessing, showSuccess, showError } = useActionFeedback();
   const {
     sortedMembers,
     activeMonthIndex,
@@ -41,19 +43,30 @@ export default function AdminInterestPage() {
     e.preventDefault();
     setSavingRule(true);
     setRuleBanner("");
+    startProcessing("Saving Interest Rule...");
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
     try {
-      const res = await fetch("/api/admin/rules", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          interestRatePct: Number(interestRateInput),
-          maxLoanRatioPct: Number(maxLoanRatioInput),
+      const [res] = await Promise.all([
+        fetch("/api/admin/rules", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            interestRatePct: Number(interestRateInput),
+            maxLoanRatioPct: Number(maxLoanRatioInput),
+          }),
         }),
-      });
+        minDelay,
+      ]);
       if (res.ok) {
         setRuleBanner("Approved interest rate rule saved.");
+        showSuccess("Rule Saved", "Approved interest rate rule updated.");
+      } else {
+        showError("Save Failed", "Unable to save interest rule.");
       }
+    } catch {
+      await minDelay;
+      showError("Save Failed", "Unable to save interest rule.");
     } finally {
       setSavingRule(false);
     }

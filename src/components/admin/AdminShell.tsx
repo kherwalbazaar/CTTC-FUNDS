@@ -96,6 +96,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const pageTitle = getPageTitle(pathname);
+  const isDashboard = pathname === "/admin/dashboard" || pathname === "/admin";
 
   const navContent = (onItemClick?: () => void) => (
     <div className="flex flex-col h-full bg-white border-r border-slate-200 select-none">
@@ -167,7 +168,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   );
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#eef5ff] md:bg-slate-50 text-slate-900">
       {/* Desktop Admin Sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col md:sticky md:top-0 md:h-screen shrink-0 z-30">
         {navContent()}
@@ -190,14 +191,35 @@ export function AdminShell({ children }: { children: ReactNode }) {
         {/* Admin Top Header */}
         <header className="sticky top-0 z-20 h-16 bg-gradient-to-r from-[#0a2c7a] via-[#1258cf] to-[#1976f2] text-white px-4 sm:px-6 flex items-center justify-between gap-3 shadow-sm">
           <div className="flex items-center gap-3 min-w-0">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              aria-label="Open admin menu"
-              className="md:hidden p-1.5 rounded-lg hover:bg-white/15 cursor-pointer"
-            >
-              <HamburgerIcon className="w-6 h-6" />
-            </button>
+            {isDashboard ? (
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(true)}
+                aria-label="Open admin menu"
+                className="md:hidden p-1.5 rounded-lg hover:bg-white/15 cursor-pointer shrink-0"
+              >
+                <HamburgerIcon className="w-6 h-6" />
+              </button>
+            ) : (
+              <Link
+                href="/admin/dashboard"
+                aria-label="Back to Admin Dashboard"
+                className="md:hidden p-1.5 rounded-xl bg-white hover:bg-blue-50 text-[#0a2c7a] shadow-sm transition shrink-0"
+              >
+                <svg
+                  className="w-4 h-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                >
+                  <path d="M19 12H5M12 19l-7-7 7-7" />
+                </svg>
+              </Link>
+            )}
             <div className="min-w-0">
               <div className="text-[11px] text-blue-100 truncate">
                 CTTC FUNDS &rsaquo; Admin Panel

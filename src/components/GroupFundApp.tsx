@@ -31,6 +31,10 @@ import {
 } from "@/lib/local-store";
 import { PermissionProvider, usePermissions } from "@/lib/permissions";
 import {
+  useActionFeedback,
+  type ActionFeedbackMessages,
+} from "./ActionFeedbackProvider";
+import {
   type CttcHistoryState,
   commitCttcHistoryState,
   hasCttcSidebarOverlay,
@@ -159,6 +163,8 @@ function GroupFundAppInner({
     lockAdminMode,
     invalidateAdminSession,
   } = usePermissions();
+  const { startProcessing, clearProcessing, showSuccess, showError } =
+    useActionFeedback();
 
   const [dataError, setDataError] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -406,33 +412,46 @@ function GroupFundAppInner({
     state: GroupFundPersistedState,
     sessionToken: string,
     expectedUpdatedAt: number | null,
-    onAfterWrite?: () => void
+    onAfterWrite?: () => void,
+    feedback?: ActionFeedbackMessages
   ) => {
     if (saveInProgress.current) return;
 
     if (!navigator.onLine) {
+      startProcessing(feedback?.processing ?? "Saving on device...");
+      await new Promise((resolve) => setTimeout(resolve, 350));
       await queueStateOffline(state, expectedUpdatedAt, onAfterWrite);
+      showSuccess(
+        feedback?.successTitle ?? "Saved on Device",
+        "Saved offline and queued to sync when online."
+      );
       return;
     }
 
     if (hasSyncConflict) {
-      setSaveError(
-        "Cloud data changed while offline. Your queued changes remain on this device and need to be reviewed before syncing."
-      );
+      const msg =
+        "Cloud data changed while offline. Your queued changes remain on this device and need to be reviewed before syncing.";
+      setSaveError(msg);
+      showError("Sync Conflict", msg);
       return;
     }
 
     saveInProgress.current = true;
     setIsSaving(true);
     setSaveError("");
+    startProcessing(feedback?.processing ?? "Processing...");
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
     try {
       const hadQueuedWrite = Boolean(queuedWriteRef.current);
-      const { newVersion, syncedAt } = await syncStateToCloudAndCache(
-        state,
-        sessionToken,
-        expectedUpdatedAt,
-        hadQueuedWrite
-      );
+      const [{ newVersion, syncedAt }] = await Promise.all([
+        syncStateToCloudAndCache(
+          state,
+          sessionToken,
+          expectedUpdatedAt,
+          hadQueuedWrite
+        ),
+        minDelay,
+      ]);
       if (hadQueuedWrite) {
         queuedWriteRef.current = null;
         setQueuedWrite(null);
@@ -447,17 +466,29 @@ function GroupFundAppInner({
       setIsEmpty(false);
       setDataError("");
       onAfterWrite?.();
+      showSuccess(
+        feedback?.successTitle ?? "Saved Successfully",
+        feedback?.successDetail ?? "All changes have been synced."
+      );
     } catch (error) {
+      await minDelay;
       if (!navigator.onLine) {
         await queueStateOffline(state, expectedUpdatedAt, onAfterWrite);
+        showSuccess(
+          feedback?.successTitle ?? "Saved on Device",
+          "Saved offline and queued to sync when online."
+        );
         return;
       }
       if (isAuthError(error)) {
+        clearProcessing();
         invalidateAdminSession();
+        return;
       }
-      setSaveError(
-        error instanceof Error ? error.message : "Save failed. Please retry."
-      );
+      const errMsg =
+        error instanceof Error ? error.message : "Save failed. Please retry.";
+      setSaveError(errMsg);
+      showError("Action Failed", errMsg);
     } finally {
       saveInProgress.current = false;
       setIsSaving(false);
@@ -470,13 +501,20 @@ function GroupFundAppInner({
       loans: Loan[];
       transactions: Transaction[];
     },
-    onAfterWrite?: () => void
+    onAfterWrite?: () => void,
+    feedback?: ActionFeedbackMessages
   ) => {
     if (saveInProgress.current) return;
     requireAdmin((token) => {
       const expectedUpdatedAt =
         queuedWriteRef.current?.expectedUpdatedAt ?? remoteUpdatedAt;
-      void executeCloudSave(state, token, expectedUpdatedAt, onAfterWrite);
+      void executeCloudSave(
+        state,
+        token,
+        expectedUpdatedAt,
+        onAfterWrite,
+        feedback
+      );
     });
   };
 
@@ -577,7 +615,12 @@ function GroupFundAppInner({
         loans,
         transactions,
       },
-      onSaved
+      onSaved,
+      {
+        processing: "Adding Member...",
+        successTitle: "Member Added",
+        successDetail: `${name.trim()} has been added to the fund.`,
+      }
     );
   };
 
@@ -603,11 +646,19 @@ function GroupFundAppInner({
     const nextTransactions = transactions.map((t) =>
       t.memberId === id ? { ...t, memberName: name } : t
     );
-    persistGroupFundState({
-      members: nextMembers,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members: nextMembers,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Updating Member...",
+        successTitle: "Member Updated",
+        successDetail: `${name.trim()} details updated successfully.`,
+      }
+    );
   };
 
   const handleDeleteMember = (memberId: number) => {
@@ -622,7 +673,12 @@ function GroupFundAppInner({
         loans: nextLoans,
         transactions: nextTransactions,
       },
-      () => openView("members")
+      () => openView("members"),
+      {
+        processing: "Deleting Member...",
+        successTitle: "Member Deleted",
+        successDetail: "Member and associated records removed.",
+      }
     );
   };
 
@@ -742,7 +798,12 @@ function GroupFundAppInner({
         loans: nextLoans,
         transactions: nextTransactions,
       },
-      onSaved
+      onSaved,
+      {
+        processing: "Saving Payment...",
+        successTitle: "Payment Saved",
+        successDetail: `Recorded contribution for ${member.name}.`,
+      }
     );
   };
 
@@ -804,11 +865,19 @@ function GroupFundAppInner({
           ...transactions,
         ];
 
-    persistGroupFundState({
-      members,
-      loans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Updating Month Payment...",
+        successTitle: "Payment Updated",
+        successDetail: `${member.name} (${cm.short}) saved successfully.`,
+      }
+    );
   };
 
   const handleUpdateTransaction = ({
@@ -845,11 +914,19 @@ function GroupFundAppInner({
           }
         : t
     );
-    persistGroupFundState({
-      members,
-      loans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Updating Transaction...",
+        successTitle: "Transaction Updated",
+        successDetail: `${id} updated successfully.`,
+      }
+    );
   };
 
   const handleDeleteTransaction = (txId: string) => {
@@ -902,11 +979,19 @@ function GroupFundAppInner({
       }
     }
 
-    persistGroupFundState({
-      members,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Deleting Transaction...",
+        successTitle: "Transaction Deleted",
+        successDetail: `${txId} removed from ledger.`,
+      }
+    );
   };
 
   const handleCreateLoan = (
@@ -984,7 +1069,12 @@ function GroupFundAppInner({
         loans: nextLoans,
         transactions: nextTransactions,
       },
-      onSaved
+      onSaved,
+      {
+        processing: "Creating Loan...",
+        successTitle: "Loan Created",
+        successDetail: `${loanId} issued to ${member.name}.`,
+      }
     );
   };
 
@@ -1016,11 +1106,19 @@ function GroupFundAppInner({
           }
         : t
     );
-    persistGroupFundState({
-      members,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Updating Loan...",
+        successTitle: "Loan Updated",
+        successDetail: `${loanId} updated successfully.`,
+      }
+    );
   };
 
   const handleDeleteLoan = (loanId: string) => {
@@ -1028,11 +1126,19 @@ function GroupFundAppInner({
     const nextTransactions = transactions.filter(
       (t) => !(t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `))
     );
-    persistGroupFundState({
-      members,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Deleting Loan...",
+        successTitle: "Loan Deleted",
+        successDetail: `${loanId} removed from records.`,
+      }
+    );
   };
 
   const handleRecordLoanMonthlyPayment = ({
@@ -1116,11 +1222,19 @@ function GroupFundAppInner({
       };
     });
 
-    persistGroupFundState({
-      members,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Recording Payment...",
+        successTitle: "Monthly Payment Recorded",
+        successDetail: `Recorded ${cm.short} payment for ${loanId}.`,
+      }
+    );
   };
 
   const handleSettleLoan = ({
@@ -1220,11 +1334,19 @@ function GroupFundAppInner({
       };
     });
 
-    persistGroupFundState({
-      members,
-      loans: nextLoans,
-      transactions: nextTransactions,
-    });
+    persistGroupFundState(
+      {
+        members,
+        loans: nextLoans,
+        transactions: nextTransactions,
+      },
+      undefined,
+      {
+        processing: "Settling Loan...",
+        successTitle: "Loan Settled",
+        successDetail: `${loanId} marked as settled.`,
+      }
+    );
   };
 
   const activeLoansCount = loans.filter((l) => l.status === "Active").length;
@@ -1843,8 +1965,11 @@ function GroupFundAppInner({
               transactions={transactions}
               loans={loans}
               showAddModal={addMemberModalOpen && !isDesktop}
+              onOpenAddModal={() => setAddMemberModalOpen(true)}
               onCloseAddModal={() => setAddMemberModalOpen(false)}
               onAddMember={handleAddMember}
+              onUpdateMember={handleUpdateMember}
+              onDeleteMember={handleDeleteMember}
               onSelectMember={(id) => openMemberDetails(id, "members")}
             />
           )}

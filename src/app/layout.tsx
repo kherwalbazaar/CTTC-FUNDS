@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
+import { ActionFeedbackProvider } from "@/components/ActionFeedbackProvider";
 import { PwaInstallProvider } from "@/components/PwaInstallPrompt";
 import "./globals.css";
 
@@ -37,7 +38,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="en" className={`${inter.variable} antialiased`}>
       <body className="min-h-screen bg-[#eef5ff]">
-        <PwaInstallProvider>{children}</PwaInstallProvider>
+        <ActionFeedbackProvider>
+          <PwaInstallProvider>{children}</PwaInstallProvider>
+        </ActionFeedbackProvider>
       </body>
     </html>
   );

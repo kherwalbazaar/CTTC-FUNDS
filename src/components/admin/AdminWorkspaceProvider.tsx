@@ -47,6 +47,10 @@ import {
   type PendingGroupFundWrite,
 } from "@/lib/local-store";
 import { PermissionProvider, usePermissions } from "@/lib/permissions";
+import {
+  useActionFeedback,
+  type ActionFeedbackMessages,
+} from "@/components/ActionFeedbackProvider";
 import type { CreateLoanPayload } from "@/components/CreateLoanView";
 
 interface AdminWorkspaceContextValue {
@@ -165,6 +169,8 @@ function AdminWorkspaceInner({
   adminRole: "Super Admin" | "Admin";
 }) {
   const { invalidateAdminSession } = usePermissions();
+  const { startProcessing, clearProcessing, showSuccess, showError } =
+    useActionFeedback();
   const [members, setMembers] = useState<Member[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -270,21 +276,28 @@ function AdminWorkspaceInner({
     async (
       state: GroupFundPersistedState,
       expectedUpdatedAt: number | null,
-      onAfterWrite?: () => void
+      onAfterWrite?: () => void,
+      feedback?: ActionFeedbackMessages
     ) => {
       if (hasSyncConflict) {
-        setSaveError(
-          "Cloud data changed while offline. Review queued changes before syncing."
-        );
+        const msg =
+          "Cloud data changed while offline. Review queued changes before syncing.";
+        setSaveError(msg);
+        showError("Sync Conflict", msg);
         return;
       }
 
       saveInProgress.current = true;
       setIsSaving(true);
       setSaveError("");
+      startProcessing(feedback?.processing ?? "Processing...");
+      const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
       try {
         const hadQueued = Boolean(queuedWriteRef.current);
-        const newVersion = await saveGroupFundState(state, {}, expectedUpdatedAt);
+        const [newVersion] = await Promise.all([
+          saveGroupFundState(state, {}, expectedUpdatedAt),
+          minDelay,
+        ]);
         const syncedAt = Date.now();
         const versioned: GroupFundPersistedState = {
           ...state,
@@ -314,7 +327,12 @@ function AdminWorkspaceInner({
         setTransactions(state.transactions);
         setDataError("");
         onAfterWrite?.();
+        showSuccess(
+          feedback?.successTitle ?? "Saved Successfully",
+          feedback?.successDetail ?? "All changes have been synced."
+        );
       } catch (error) {
+        await minDelay;
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           const pending: PendingGroupFundWrite = {
             state,
@@ -331,32 +349,49 @@ function AdminWorkspaceInner({
           setLoans(state.loans);
           setTransactions(state.transactions);
           onAfterWrite?.();
+          showSuccess(
+            feedback?.successTitle ?? "Saved on Device",
+            "Saved offline and queued to sync when online."
+          );
           return;
         }
         if (
           error instanceof ApiRequestError &&
           (error.status === 401 || error.status === 403)
         ) {
+          clearProcessing();
           invalidateAdminSession();
           return;
         }
-        setSaveError(
-          error instanceof Error ? error.message : "Save failed. Please retry."
-        );
+        const errMsg =
+          error instanceof Error ? error.message : "Save failed. Please retry.";
+        setSaveError(errMsg);
+        showError("Action Failed", errMsg);
       } finally {
         saveInProgress.current = false;
         setIsSaving(false);
       }
     },
-    [hasSyncConflict, invalidateAdminSession]
+    [
+      clearProcessing,
+      hasSyncConflict,
+      invalidateAdminSession,
+      showError,
+      showSuccess,
+      startProcessing,
+    ]
   );
 
   const persistState = useCallback(
-    (next: FundStateSnapshot | null, onSaved?: () => void) => {
+    (
+      next: FundStateSnapshot | null,
+      onSaved?: () => void,
+      feedback?: ActionFeedbackMessages
+    ) => {
       if (!next || saveInProgress.current) return;
       const expectedUpdatedAt =
         queuedWriteRef.current?.expectedUpdatedAt ?? remoteUpdatedAt;
-      void executeCloudSave(next, expectedUpdatedAt, onSaved);
+      void executeCloudSave(next, expectedUpdatedAt, onSaved, feedback);
     },
     [executeCloudSave, remoteUpdatedAt]
   );
@@ -383,43 +418,120 @@ function AdminWorkspaceInner({
     dataError,
     saveError,
     handleAddMember: (payload, onSaved) =>
-      persistState(addMemberMutation(currentSnapshot(), payload), onSaved),
+      persistState(addMemberMutation(currentSnapshot(), payload), onSaved, {
+        processing: "Adding Member...",
+        successTitle: "Member Added",
+        successDetail: `${payload.name.trim()} has been added to the fund.`,
+      }),
     handleUpdateMember: (payload) =>
-      persistState(updateMemberMutation(currentSnapshot(), payload)),
+      persistState(updateMemberMutation(currentSnapshot(), payload), undefined, {
+        processing: "Updating Member...",
+        successTitle: "Member Updated",
+        successDetail: `${payload.name.trim()} details updated successfully.`,
+      }),
     handleDeleteMember: (memberId) =>
-      persistState(deleteMemberMutation(currentSnapshot(), memberId)),
+      persistState(deleteMemberMutation(currentSnapshot(), memberId), undefined, {
+        processing: "Deleting Member...",
+        successTitle: "Member Deleted",
+        successDetail: "Member and associated records removed.",
+      }),
     handleAddPayment: (payload, onSaved) =>
-      persistState(addPaymentMutation(currentSnapshot(), payload), onSaved),
+      persistState(addPaymentMutation(currentSnapshot(), payload), onSaved, {
+        processing: "Saving Payment...",
+        successTitle: "Payment Saved",
+        successDetail: "Contribution recorded and synced successfully.",
+      }),
     handleUpsertMonthPayment: (payload) =>
-      persistState(upsertMonthPaymentMutation(currentSnapshot(), payload)),
+      persistState(
+        upsertMonthPaymentMutation(currentSnapshot(), payload),
+        undefined,
+        {
+          processing: "Updating Month Payment...",
+          successTitle: "Payment Updated",
+          successDetail: "Monthly share & interest record saved.",
+        }
+      ),
     handleUpdateTransaction: (payload) =>
-      persistState(updateTransactionMutation(currentSnapshot(), payload)),
+      persistState(
+        updateTransactionMutation(currentSnapshot(), payload),
+        undefined,
+        {
+          processing: "Updating Transaction...",
+          successTitle: "Transaction Updated",
+          successDetail: `${payload.id} updated successfully.`,
+        }
+      ),
     handleDeleteTransaction: (txId) =>
-      persistState(deleteTransactionMutation(currentSnapshot(), txId)),
+      persistState(
+        deleteTransactionMutation(currentSnapshot(), txId),
+        undefined,
+        {
+          processing: "Deleting Transaction...",
+          successTitle: "Transaction Deleted",
+          successDetail: `${txId} removed from ledger.`,
+        }
+      ),
     handleCreateLoan: (payload, onSaved, options) =>
       persistState(
         createLoanMutation(currentSnapshot(), payload, options),
-        onSaved
+        onSaved,
+        {
+          processing: "Creating Loan...",
+          successTitle: "Loan Created",
+          successDetail: "Loan disbursement saved and synced.",
+        }
       ),
     handleApproveLoan: (loanId) =>
-      persistState(approveLoanMutation(currentSnapshot(), loanId)),
+      persistState(approveLoanMutation(currentSnapshot(), loanId), undefined, {
+        processing: "Approving Loan...",
+        successTitle: "Loan Approved",
+        successDetail: `${loanId} is now active.`,
+      }),
     handleRejectLoan: (loanId) =>
-      persistState(rejectLoanMutation(currentSnapshot(), loanId)),
+      persistState(rejectLoanMutation(currentSnapshot(), loanId), undefined, {
+        processing: "Updating Loan...",
+        successTitle: "Loan Rejected",
+        successDetail: `${loanId} marked as rejected.`,
+      }),
     handleUpdateLoan: (payload) =>
-      persistState(updateLoanMutation(currentSnapshot(), payload)),
+      persistState(updateLoanMutation(currentSnapshot(), payload), undefined, {
+        processing: "Updating Loan...",
+        successTitle: "Loan Updated",
+        successDetail: `${payload.loanId} updated successfully.`,
+      }),
     handleDeleteLoan: (loanId) =>
-      persistState(deleteLoanMutation(currentSnapshot(), loanId)),
+      persistState(deleteLoanMutation(currentSnapshot(), loanId), undefined, {
+        processing: "Deleting Loan...",
+        successTitle: "Loan Deleted",
+        successDetail: `${loanId} removed from records.`,
+      }),
     handleRecordLoanMonthlyPayment: (payload) =>
       persistState(
-        recordLoanMonthlyPaymentMutation(currentSnapshot(), payload)
+        recordLoanMonthlyPaymentMutation(currentSnapshot(), payload),
+        undefined,
+        {
+          processing: "Recording Payment...",
+          successTitle: "Monthly Payment Recorded",
+          successDetail: `Interest & share recorded for ${payload.loanId}.`,
+        }
       ),
     handleSettleLoan: (payload) =>
-      persistState(settleLoanMutation(currentSnapshot(), payload)),
+      persistState(settleLoanMutation(currentSnapshot(), payload), undefined, {
+        processing: "Settling Loan...",
+        successTitle: "Loan Settled",
+        successDetail: `${payload.loanId} marked as settled.`,
+      }),
     syncQueuedChanges: () => {
       if (!queuedWriteRef.current) return;
       void executeCloudSave(
         queuedWriteRef.current.state,
-        queuedWriteRef.current.expectedUpdatedAt
+        queuedWriteRef.current.expectedUpdatedAt,
+        undefined,
+        {
+          processing: "Syncing Queued Changes...",
+          successTitle: "Sync Complete",
+          successDetail: "All offline changes synced to cloud.",
+        }
       );
     },
   };

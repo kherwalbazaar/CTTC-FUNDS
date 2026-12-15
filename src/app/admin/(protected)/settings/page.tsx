@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useActionFeedback } from "@/components/ActionFeedbackProvider";
 import type {
   AdminAccountRecord,
   AdminActivityLog,
@@ -8,6 +9,7 @@ import type {
 } from "@/lib/server-admin";
 
 export default function AdminSettingsPage() {
+  const { startProcessing, showSuccess, showError } = useActionFeedback();
   const [accounts, setAccounts] = useState<AdminAccountRecord[]>([]);
   const [logs, setLogs] = useState<AdminActivityLog[]>([]);
   const [rules, setRules] = useState<FundRulesConfig>({
@@ -79,28 +81,43 @@ export default function AdminSettingsPage() {
     setErrorMessage("");
     setStatusMessage("");
     setSavingAccount(true);
+    startProcessing("Saving Administrator...");
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
     try {
-      const res = await fetch("/api/admin/accounts", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          loginId: newLoginId,
-          displayName: newDisplayName,
-          password: newPassword,
-          role: newRole,
+      const [res] = await Promise.all([
+        fetch("/api/admin/accounts", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            loginId: newLoginId,
+            displayName: newDisplayName,
+            password: newPassword,
+            role: newRole,
+          }),
         }),
-      });
+        minDelay,
+      ]);
       const data = (await res.json()) as { error?: string };
       if (!res.ok) {
-        setErrorMessage(data.error || "Unable to save administrator account.");
+        const msg = data.error || "Unable to save administrator account.";
+        setErrorMessage(msg);
+        showError("Save Failed", msg);
         return;
       }
+      const savedId = newLoginId.trim();
       setNewLoginId("");
       setNewDisplayName("");
       setNewPassword("");
       setStatusMessage("Administrator account saved.");
+      showSuccess(
+        "Administrator Saved",
+        `Account '${savedId}' saved successfully.`
+      );
       await loadAll();
+    } catch {
+      await minDelay;
+      showError("Save Failed", "Unable to save administrator account.");
     } finally {
       setSavingAccount(false);
     }
@@ -109,15 +126,31 @@ export default function AdminSettingsPage() {
   const handleRemoveAccount = async (loginId: string) => {
     setErrorMessage("");
     setStatusMessage("");
-    const res = await fetch("/api/admin/accounts", {
-      method: "DELETE",
-      credentials: "same-origin",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ loginId }),
-    });
-    if (res.ok) {
-      setStatusMessage(`Removed administrator '${loginId}'.`);
-      await loadAll();
+    startProcessing("Removing Administrator...");
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
+    try {
+      const [res] = await Promise.all([
+        fetch("/api/admin/accounts", {
+          method: "DELETE",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ loginId }),
+        }),
+        minDelay,
+      ]);
+      if (res.ok) {
+        setStatusMessage(`Removed administrator '${loginId}'.`);
+        showSuccess(
+          "Administrator Removed",
+          `Removed administrator '${loginId}'.`
+        );
+        await loadAll();
+      } else {
+        showError("Remove Failed", `Unable to remove '${loginId}'.`);
+      }
+    } catch {
+      await minDelay;
+      showError("Remove Failed", `Unable to remove '${loginId}'.`);
     }
   };
 
@@ -126,21 +159,32 @@ export default function AdminSettingsPage() {
     setErrorMessage("");
     setStatusMessage("");
     setSavingRules(true);
+    startProcessing("Saving Fund Rules...");
+    const minDelay = new Promise((resolve) => setTimeout(resolve, 350));
     try {
-      const res = await fetch("/api/admin/rules", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(rules),
-      });
+      const [res] = await Promise.all([
+        fetch("/api/admin/rules", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(rules),
+        }),
+        minDelay,
+      ]);
       const data = (await res.json()) as { error?: string; rules?: FundRulesConfig };
       if (!res.ok) {
-        setErrorMessage(data.error || "Unable to update fund rules.");
+        const msg = data.error || "Unable to update fund rules.";
+        setErrorMessage(msg);
+        showError("Update Failed", msg);
         return;
       }
       if (data.rules) setRules(data.rules);
       setStatusMessage("Approved fund rules updated.");
+      showSuccess("Rules Updated", "Approved fund rules saved successfully.");
       await loadAll();
+    } catch {
+      await minDelay;
+      showError("Update Failed", "Unable to update fund rules.");
     } finally {
       setSavingRules(false);
     }

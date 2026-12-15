@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { TransactionsView } from "@/components/TransactionsView";
 import { useAdminWorkspace } from "@/components/admin/AdminWorkspaceProvider";
 import { DesktopTransactionsView } from "@/components/desktop/DesktopTransactionsView";
 
@@ -14,12 +15,25 @@ export default function AdminTransactionsPage() {
   } = useAdminWorkspace();
 
   return (
-    <DesktopTransactionsView
-      transactions={transactions}
-      loans={loans}
-      onNewPayment={() => router.push("/admin/funds")}
-      onUpdateTransaction={handleUpdateTransaction}
-      onDeleteTransaction={handleDeleteTransaction}
-    />
+    <>
+      <div className="hidden md:block">
+        <DesktopTransactionsView
+          transactions={transactions}
+          loans={loans}
+          onNewPayment={() => router.push("/admin/funds")}
+          onUpdateTransaction={handleUpdateTransaction}
+          onDeleteTransaction={handleDeleteTransaction}
+        />
+      </div>
+      <div className="md:hidden">
+        <TransactionsView
+          transactions={transactions}
+          loans={loans}
+          onNewPayment={() => router.push("/admin/funds")}
+          onUpdateTransaction={handleUpdateTransaction}
+          onDeleteTransaction={handleDeleteTransaction}
+        />
+      </div>
+    </>
   );
 }

@@ -52,7 +52,7 @@ export function PermissionProvider({
         await logoutAdminSession();
       }
       if (mode === "admin") {
-        router.replace("/admin/login");
+        router.replace("/");
         router.refresh();
       }
     })();

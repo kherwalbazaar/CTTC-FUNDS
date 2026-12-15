@@ -1,11 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
 import { useAdminWorkspace } from "@/components/admin/AdminWorkspaceProvider";
 import { CreateLoanView } from "@/components/CreateLoanView";
+import { LoanView } from "@/components/LoanView";
 import { DesktopLoansView } from "@/components/desktop/DesktopLoansView";
 
-export default function AdminLoansPage() {
+function AdminLoansContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const paramCreate = searchParams.get("create") === "1";
+
   const {
     sortedMembers,
     activeMonthIndex,
@@ -20,9 +26,16 @@ export default function AdminLoansPage() {
     handleDeleteLoan,
   } = useAdminWorkspace();
 
-  const [creatingLoan, setCreatingLoan] = useState(false);
+  const [creatingLoan, setCreatingLoan] = useState(paramCreate);
 
-  if (creatingLoan) {
+  const closeCreate = () => {
+    setCreatingLoan(false);
+    if (paramCreate) {
+      router.replace("/admin/loans");
+    }
+  };
+
+  if (creatingLoan || paramCreate) {
     return (
       <CreateLoanView
         key={activeMonthIndex}
@@ -30,8 +43,8 @@ export default function AdminLoansPage() {
         activeMonthIndex={activeMonthIndex}
         loans={loans}
         transactions={transactions}
-        onBack={() => setCreatingLoan(false)}
-        onViewLoans={() => setCreatingLoan(false)}
+        onBack={closeCreate}
+        onViewLoans={closeCreate}
         onCreateLoan={(payload, onSaved) =>
           handleCreateLoan(payload, () => {
             onSaved?.();
@@ -46,18 +59,45 @@ export default function AdminLoansPage() {
   }
 
   return (
-    <DesktopLoansView
-      members={sortedMembers}
-      activeMonthIndex={activeMonthIndex}
-      loans={loans}
-      transactions={transactions}
-      onRequestCreateLoan={() => setCreatingLoan(true)}
-      onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
-      onSettleLoan={handleSettleLoan}
-      onUpdateLoan={handleUpdateLoan}
-      onDeleteLoan={handleDeleteLoan}
-      onApproveLoan={handleApproveLoan}
-      onRejectLoan={handleRejectLoan}
-    />
+    <>
+      <div className="hidden md:block">
+        <DesktopLoansView
+          members={sortedMembers}
+          activeMonthIndex={activeMonthIndex}
+          loans={loans}
+          transactions={transactions}
+          onRequestCreateLoan={() => setCreatingLoan(true)}
+          onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+          onSettleLoan={handleSettleLoan}
+          onUpdateLoan={handleUpdateLoan}
+          onDeleteLoan={handleDeleteLoan}
+          onApproveLoan={handleApproveLoan}
+          onRejectLoan={handleRejectLoan}
+        />
+      </div>
+      <div className="md:hidden">
+        <LoanView
+          members={sortedMembers}
+          activeMonthIndex={activeMonthIndex}
+          loans={loans}
+          transactions={transactions}
+          onRequestCreateLoan={() => setCreatingLoan(true)}
+          onRecordLoanMonthlyPayment={handleRecordLoanMonthlyPayment}
+          onSettleLoan={handleSettleLoan}
+          onUpdateLoan={handleUpdateLoan}
+          onDeleteLoan={handleDeleteLoan}
+          onApproveLoan={handleApproveLoan}
+          onRejectLoan={handleRejectLoan}
+        />
+      </div>
+    </>
+  );
+}
+
+export default function AdminLoansPage() {
+  return (
+    <Suspense fallback={null}>
+      <AdminLoansContent />
+    </Suspense>
   );
 }
