@@ -301,7 +301,11 @@ export function MembersListView({
                   loans
                 );
                 const totalLoanPrincipal = loans
-                  .filter((l) => l.memberId === m.id)
+                  .filter(
+                    (l) =>
+                      l.memberId === m.id &&
+                      (l.status === "Active" || l.status === "Settled")
+                  )
                   .reduce((sum, l) => sum + l.principal, 0);
                 const displayLoanAmount =
                   billing.activeLoanPrincipalTotal > 0

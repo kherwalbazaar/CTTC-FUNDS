@@ -5,6 +5,7 @@ import {
   computeFundMetrics,
   computeMonthlyInterest,
   getCycleMonth,
+  getMemberBillingForMonth,
   getMemberInterestDueForMonth,
   type Loan,
   type Member,
@@ -195,6 +196,106 @@ export function normalizeFundState<T extends FundStateSnapshot>(state: T): T {
 
   return {
     ...state,
+    loans: nextLoans,
+    transactions: nextTransactions,
+  };
+}
+
+/**
+ * Re-synchronizes a member's existing monthly share transactions and loan
+ * interest counters whenever one of their loans is created, approved, edited, or deleted.
+ */
+function resyncMemberLoanInterestState(
+  state: FundStateSnapshot,
+  memberId: number
+): FundStateSnapshot {
+  const member = state.members.find((m) => m.id === memberId);
+  if (!member) return state;
+
+  const loanMap = new Map<string, Loan>();
+  const nextLoans = state.loans.map((l) => {
+    if (l.memberId !== memberId) return l;
+    const resetLoan: Loan = {
+      ...l,
+      monthsInterestPaid: 0,
+      interestPaidTotal: 0,
+      paidInterestMonths: [],
+    };
+    loanMap.set(l.id, resetLoan);
+    return resetLoan;
+  });
+
+  const nextTransactions = state.transactions.map((t) => ({ ...t }));
+
+  for (const cm of CYCLE_MONTHS) {
+    const expectedInterest = getMemberBillingForMonth(
+      member,
+      cm.index,
+      nextLoans
+    ).loanInterest;
+
+    const settlementInterest = nextTransactions
+      .filter(
+        (t) =>
+          t.memberId === memberId &&
+          t.monthIndex === cm.index &&
+          t.kind === "loan_settlement"
+      )
+      .reduce((sum, t) => sum + t.interestAmount, 0);
+
+    const shareTx = nextTransactions.find(
+      (t) =>
+        t.kind === "share" &&
+        t.memberId === memberId &&
+        t.monthIndex === cm.index
+    );
+
+    let shareInterestPaid = 0;
+    if (shareTx) {
+      shareInterestPaid = Math.max(0, expectedInterest - settlementInterest);
+      shareTx.interestAmount = shareInterestPaid;
+      shareTx.amount = shareTx.shareAmount + shareInterestPaid;
+      if (shareInterestPaid > 0) {
+        shareTx.note = "Monthly share + 1% interest";
+      } else if (shareTx.note.toLowerCase().includes("interest")) {
+        shareTx.note = "Monthly share settled in full";
+      }
+    }
+
+    const totalPaidMonthInterest = shareInterestPaid + settlementInterest;
+    if (totalPaidMonthInterest > 0) {
+      const bearingLoans = nextLoans.filter((loan) => {
+        if (
+          loan.memberId !== memberId ||
+          cm.index < loan.interestStartMonthIndex
+        ) {
+          return false;
+        }
+        const settledMonthIndex =
+          loan.settledMonthIndex ??
+          CYCLE_MONTHS.find((month) => month.short === loan.settledMonth)?.index;
+        return (
+          loan.status === "Active" ||
+          (settledMonthIndex !== undefined && cm.index <= settledMonthIndex)
+        );
+      });
+      const allocations = allocateInterestAcrossLoans(
+        totalPaidMonthInterest,
+        bearingLoans
+      );
+      for (const bearing of bearingLoans) {
+        const target = loanMap.get(bearing.id);
+        if (target && !target.paidInterestMonths.includes(cm.index)) {
+          target.paidInterestMonths.push(cm.index);
+          target.monthsInterestPaid += 1;
+          target.interestPaidTotal += allocations.get(bearing.id) ?? 0;
+        }
+      }
+    }
+  }
+
+  return {
+    members: state.members,
     loans: nextLoans,
     transactions: nextTransactions,
   };
@@ -512,11 +613,14 @@ export function deleteTransactionMutation(
     }
   }
 
-  return {
-    members: state.members,
-    loans: nextLoans,
-    transactions: nextTransactions,
-  };
+  return resyncMemberLoanInterestState(
+    {
+      members: state.members,
+      loans: nextLoans,
+      transactions: nextTransactions,
+    },
+    target.memberId
+  );
 }
 
 export function createLoanMutation(
@@ -596,11 +700,14 @@ export function createLoanMutation(
     note: `Loan ${loanId} issued (${payload.note})`,
   };
 
-  return {
-    members: state.members,
-    loans: [newLoan, ...state.loans],
-    transactions: [loanTx, ...state.transactions],
-  };
+  return resyncMemberLoanInterestState(
+    {
+      members: state.members,
+      loans: [newLoan, ...state.loans],
+      transactions: [loanTx, ...state.transactions],
+    },
+    member.id
+  );
 }
 
 export function approveLoanMutation(
@@ -636,13 +743,16 @@ export function approveLoanMutation(
     status: "Disbursed",
     note: `Loan ${loan.id} issued (${loan.note})`,
   };
-  return {
-    members: state.members,
-    loans: state.loans.map((l) =>
-      l.id === loanId ? { ...l, status: "Active" as const } : l
-    ),
-    transactions: [loanTx, ...state.transactions],
-  };
+  return resyncMemberLoanInterestState(
+    {
+      members: state.members,
+      loans: state.loans.map((l) =>
+        l.id === loanId ? { ...l, status: "Active" as const } : l
+      ),
+      transactions: [loanTx, ...state.transactions],
+    },
+    loan.memberId
+  );
 }
 
 export function rejectLoanMutation(
@@ -671,8 +781,9 @@ export function updateLoanMutation(
     note: string;
   }
 ): FundStateSnapshot {
+  const targetLoan = state.loans.find((l) => l.id === payload.loanId);
   const monthlyInterest = computeMonthlyInterest(payload.principal);
-  return {
+  const nextState: FundStateSnapshot = {
     members: state.members,
     loans: state.loans.map((l) =>
       l.id === payload.loanId
@@ -697,19 +808,26 @@ export function updateLoanMutation(
         : t
     ),
   };
+  return targetLoan
+    ? resyncMemberLoanInterestState(nextState, targetLoan.memberId)
+    : nextState;
 }
 
 export function deleteLoanMutation(
   state: FundStateSnapshot,
   loanId: string
 ): FundStateSnapshot {
-  return {
+  const targetLoan = state.loans.find((l) => l.id === loanId);
+  const nextState: FundStateSnapshot = {
     members: state.members,
     loans: state.loans.filter((l) => l.id !== loanId),
     transactions: state.transactions.filter(
       (t) => !(t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `))
     ),
   };
+  return targetLoan
+    ? resyncMemberLoanInterestState(nextState, targetLoan.memberId)
+    : nextState;
 }
 
 export function recordLoanMonthlyPaymentMutation(
@@ -883,9 +1001,12 @@ export function settleLoanMutation(
     };
   });
 
-  return {
-    members: state.members,
-    loans: nextLoans,
-    transactions: nextTransactions,
-  };
+  return resyncMemberLoanInterestState(
+    {
+      members: state.members,
+      loans: nextLoans,
+      transactions: nextTransactions,
+    },
+    loan.memberId
+  );
 }

@@ -605,6 +605,7 @@ function renderMemberDetails(summary) {
               <tr class="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                 <th class="px-4 py-3">Month</th>
                 <th class="px-4 py-3 text-center">Loan</th>
+                <th class="px-4 py-3 text-right">Interest</th>
                 <th class="px-4 py-3 text-center">Status</th>
                 <th class="px-4 py-3 text-right">Payable</th>
               </tr>
@@ -632,6 +633,11 @@ function renderMemberDetails(summary) {
                             ? `<div class="inline-flex justify-center"><canvas data-loan-badge data-loan-amount="${row.loanTaken}" data-loan-tone="amber"></canvas></div>`
                             : `<span class="text-slate-400">—</span>`
                         }
+                      </td>
+                      <td class="px-4 py-3 text-right text-xs font-semibold tabular-nums whitespace-nowrap ${
+                        row.monthlyInterest > 0 ? "text-amber-700" : "text-slate-400"
+                      }">
+                        ${formatINR(row.monthlyInterest)}
                       </td>
                       <td class="px-4 py-3 text-center">
                         ${
@@ -771,6 +777,7 @@ function renderLoanManagement(summary) {
                 id="loan-amount-input"
                 type="number"
                 min="1"
+                max="${elig.remainingLoanAvailable}"
                 step="100"
                 value="${escapeHtml(state.loanFormAmount)}"
                 placeholder="e.g. 10000"
@@ -1454,15 +1461,22 @@ function attachModalListeners() {
       const cm = CYCLE_MONTHS.find((m) => m.index === monthIdx);
       if (!entry || !cm) return;
 
+      const sched = calculateMemberFundSchedule(member);
+      const carriedInBalance =
+        monthIdx > 1 ? sched.rows[monthIdx - 2].runningLoanBalance : 0;
+      const maxRepayable = carriedInBalance + (Number(entry.loanTaken) || 0);
       const prevRepaid = Number(entry.loanRepaid) || 0;
       const nextStatus =
         document.getElementById("modal-status-select")?.value === "Paid"
           ? "Paid"
           : "Pending";
-      const nextRepaid = Math.max(
-        0,
-        Math.round(
-          Number(document.getElementById("modal-repaid-input")?.value) || 0
+      const nextRepaid = Math.min(
+        maxRepayable,
+        Math.max(
+          0,
+          Math.round(
+            Number(document.getElementById("modal-repaid-input")?.value) || 0
+          )
         )
       );
 
