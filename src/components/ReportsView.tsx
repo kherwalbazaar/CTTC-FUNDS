@@ -26,6 +26,13 @@ export function ReportsView({
 }: ReportsViewProps) {
   const monthlySharePool = members.reduce((sum, m) => sum + m.amount, 0);
 
+  const collectedMonthsCount = CYCLE_MONTHS.filter((cm) =>
+    transactions.some(
+      (t) => t.monthIndex === cm.index && t.shareAmount > 0
+    )
+  ).length;
+  const collectedMonthsLabel = String(collectedMonthsCount).padStart(2, "0");
+
   const tierMap = new Map<number, number>();
   for (const m of members) {
     tierMap.set(m.amount, (tierMap.get(m.amount) ?? 0) + 1);
@@ -37,15 +44,15 @@ export function ReportsView({
       <main className="max-w-5xl mx-auto p-3 sm:p-5 space-y-4">
         <FundLoanSummaryStrip transactions={transactions} loans={loans} />
 
-        {/* 12-Month Summary Table (Oct 2026 - Sep 2027) */}
+        {/* Collected Months Summary Table */}
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">
           <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white px-4 py-2.5 flex items-center justify-between">
             <h2 className="text-sm font-extrabold">
-              12-Month Summary (Oct 2026 &ndash; Sep 2027)
+              {collectedMonthsLabel}-Month Summary
             </h2>
             <button
               type="button"
-              onClick={() => downloadMembersCSV(undefined, loans, activeMonthIndex)}
+              onClick={() => downloadMembersCSV(members, loans, activeMonthIndex)}
               className="bg-white hover:bg-blue-50 text-[#0b3c9c] text-[11px] font-black px-3 py-1 rounded-full transition cursor-pointer"
             >
               Export CSV
@@ -66,16 +73,18 @@ export function ReportsView({
               const shares = mTx.reduce((s, t) => s + t.shareAmount, 0);
               const interest = mTx.reduce((s, t) => s + t.interestAmount, 0);
               const total = shares + interest;
-              const isPaid = shares >= monthlySharePool;
+              const isPaid = monthlySharePool > 0 && shares >= monthlySharePool;
+              const isPartial = !isPaid && shares > 0;
+              const rowBgClass = isPaid
+                ? "bg-emerald-50/80"
+                : isPartial
+                  ? "bg-yellow-50/90"
+                  : "bg-red-50/75";
 
               return (
                 <div
                   key={cm.code}
-                  className={`grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs ${
-                    cm.index === activeMonthIndex
-                      ? "bg-blue-50/90"
-                      : "odd:bg-white even:bg-[#f8fbff]"
-                  }`}
+                  className={`grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs ${rowBgClass}`}
                 >
                   <div className="min-w-0 font-bold text-[#0a2c7a] text-left">
                     <span className="truncate block sm:inline">
@@ -101,12 +110,12 @@ export function ReportsView({
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         isPaid
                           ? "bg-[#dcfce7] text-[#15803d] border-emerald-300"
-                          : shares > 0
-                            ? "bg-blue-100 text-blue-800 border-blue-300"
-                            : "bg-slate-100 text-slate-600 border-slate-200"
+                          : isPartial
+                            ? "bg-yellow-100 text-amber-800 border-amber-300"
+                            : "bg-red-100 text-red-700 border-red-300"
                       }`}
                     >
-                      {isPaid ? "✓ Paid" : shares > 0 ? "Partial" : "Upcoming"}
+                      {isPaid ? "✓ Paid" : isPartial ? "Partial" : "Upcoming"}
                     </span>
                   </div>
                 </div>

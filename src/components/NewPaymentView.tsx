@@ -29,7 +29,7 @@ interface NewPaymentViewProps {
     },
     onSaved?: () => void
   ) => void;
-  onViewTransactions: () => void;
+  onViewTransactions?: () => void;
 }
 
 export function NewPaymentView({
@@ -39,14 +39,12 @@ export function NewPaymentView({
   transactions,
   onBack,
   onAddPayment,
-  onViewTransactions,
 }: NewPaymentViewProps) {
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [memberId, setMemberId] = useState<number>(sortedMembers[0]?.id ?? 0);
   const [monthIndex, setMonthIndex] = useState<number>(activeMonthIndex);
   const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [note, setNote] = useState<string>("Monthly share contribution");
-  const [submittedInfo, setSubmittedInfo] = useState<string | null>(null);
 
   const selectedMember =
     sortedMembers.find((m) => m.id === memberId) ?? sortedMembers[0];
@@ -72,7 +70,6 @@ export function NewPaymentView({
   const handleMemberChange = (nextId: number) => {
     setMemberId(nextId);
     setCustomShare(null);
-    setSubmittedInfo(null);
   };
 
   const numericShare = Number(effectiveShare) || 0;
@@ -83,11 +80,6 @@ export function NewPaymentView({
     if (!selectedMember) return;
     if (!Number.isFinite(numericShare) || numericShare <= 0) return;
     if (alreadyPaid) return;
-
-    const targetMemberName = selectedMember.name;
-    const recordedAmount = totalPayable;
-    const targetMonthShort = getCycleMonth(monthIndex).short;
-    const paymentMethod = method;
 
     onAddPayment(
       {
@@ -102,34 +94,13 @@ export function NewPaymentView({
             ? "Monthly share + 1% loan interest"
             : "Monthly share settled"),
       },
-      () => {
-        setSubmittedInfo(
-          `Recorded ${formatINR(recordedAmount)} (${targetMonthShort}) via ${paymentMethod} for ${targetMemberName}.`
-        );
-      }
+      onBack
     );
   };
 
   return (
     <div className="w-full bg-[#eef5ff]">
       <main className="max-w-3xl mx-auto p-3 sm:p-6 space-y-4">
-        {submittedInfo && (
-          <div className="rounded-2xl bg-[#dcfce7] border border-emerald-300 px-4 py-3 flex flex-wrap items-center justify-between gap-2 shadow-sm">
-            <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-[#14532d]">
-              <span className="w-5 h-5 rounded-full bg-[#16a34a] text-white inline-flex items-center justify-center text-xs">
-                ✓
-              </span>
-              <span>{submittedInfo}</span>
-            </div>
-            <button
-              type="button"
-              onClick={onViewTransactions}
-              className="bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-extrabold px-3 py-1.5 rounded-full transition cursor-pointer"
-            >
-              View Transactions &rarr;
-            </button>
-          </div>
-        )}
 
         <form
           onSubmit={handleSubmit}
@@ -176,7 +147,6 @@ export function NewPaymentView({
                   value={monthIndex}
                   onChange={(e) => {
                     setMonthIndex(Number(e.target.value));
-                    setSubmittedInfo(null);
                   }}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
                 >
