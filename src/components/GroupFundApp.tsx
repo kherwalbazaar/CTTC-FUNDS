@@ -2,20 +2,29 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
-  CYCLE_MONTHS,
   DEFAULT_ACTIVE_MONTH_INDEX,
-  DEFAULT_MEMBER_MOBILE,
-  allocateInterestAcrossLoans,
-  computeFundMetrics,
-  computeMonthlyInterest,
   getCycleMonth,
   getMemberBillingForMonth,
-  getMemberInterestDueForMonth,
   type Loan,
   type Member,
   type PaymentMethod,
   type Transaction,
 } from "@/data/members";
+import {
+  addMemberMutation,
+  addPaymentMutation,
+  createLoanMutation,
+  deleteLoanMutation,
+  deleteMemberMutation,
+  deleteTransactionMutation,
+  normalizeFundState,
+  recordLoanMonthlyPaymentMutation,
+  settleLoanMutation,
+  updateLoanMutation,
+  updateMemberMutation,
+  updateTransactionMutation,
+  upsertMonthPaymentMutation,
+} from "@/lib/fund-mutations";
 import {
   ApiRequestError,
   initFirebaseAnalytics,
@@ -209,20 +218,26 @@ function GroupFundAppInner({
         if (cancelled) return;
         const hasCachedData = cached !== null;
         if (cached) {
-          setMembers(cached.state.members);
-          setLoans(cached.state.loans);
-          setTransactions(cached.state.transactions);
+          const normalizedCached = normalizeFundState(cached.state);
+          setMembers(normalizedCached.members);
+          setLoans(normalizedCached.loans);
+          setTransactions(normalizedCached.transactions);
           setRemoteUpdatedAt(cached.updatedAt);
           lastSyncedAtRef.current = cached.lastSyncedAt;
           setLastSyncedAt(cached.lastSyncedAt);
           setIsEmpty(false);
         }
         if (pending) {
-          queuedWriteRef.current = pending;
-          setQueuedWrite(pending);
-          setMembers(pending.state.members);
-          setLoans(pending.state.loans);
-          setTransactions(pending.state.transactions);
+          const normalizedPendingState = normalizeFundState(pending.state);
+          const normalizedPending = {
+            ...pending,
+            state: normalizedPendingState,
+          };
+          queuedWriteRef.current = normalizedPending;
+          setQueuedWrite(normalizedPending);
+          setMembers(normalizedPendingState.members);
+          setLoans(normalizedPendingState.loans);
+          setTransactions(normalizedPendingState.transactions);
           setIsEmpty(false);
         }
 
@@ -246,9 +261,10 @@ function GroupFundAppInner({
               return;
             }
 
-            setMembers(remote.members);
-            setLoans(remote.loans);
-            setTransactions(remote.transactions);
+            const normalizedRemote = normalizeFundState(remote);
+            setMembers(normalizedRemote.members);
+            setLoans(normalizedRemote.loans);
+            setTransactions(normalizedRemote.transactions);
             setRemoteUpdatedAt(remote.updatedAt ?? null);
             setIsEmpty(false);
             setDataError("");
@@ -260,7 +276,7 @@ function GroupFundAppInner({
               setLastSyncedAt(syncTime);
             }
             void cacheGroupFundData({
-              state: remote,
+              state: normalizedRemote,
               updatedAt: remote.updatedAt ?? null,
               lastSyncedAt: syncTime,
             }).catch((error: unknown) => {
@@ -284,9 +300,10 @@ function GroupFundAppInner({
           unsubscribe = subscribeGroupFundState(
             (remote, isFromCache) => {
               if (!remote || isFromCache) return;
-              setMembers(remote.members);
-              setLoans(remote.loans);
-              setTransactions(remote.transactions);
+              const normalizedRemote = normalizeFundState(remote);
+              setMembers(normalizedRemote.members);
+              setLoans(normalizedRemote.loans);
+              setTransactions(normalizedRemote.transactions);
               setRemoteUpdatedAt(remote.updatedAt ?? null);
               setIsEmpty(false);
             },
@@ -589,12 +606,7 @@ function GroupFundAppInner({
   };
 
   const handleAddMember = (
-    {
-      name,
-      mobile,
-      amount,
-      note,
-    }: {
+    payload: {
       name: string;
       mobile?: string;
       amount: number;
@@ -602,40 +614,18 @@ function GroupFundAppInner({
     },
     onSaved?: () => void
   ) => {
-    const nextId =
-      members.reduce((maxId, m) => Math.max(maxId, m.id), 0) + 1;
-    const newMember: Member = {
-      id: nextId,
-      name: name.trim(),
-      mobile: mobile?.trim() || DEFAULT_MEMBER_MOBILE,
-      amount,
-      status: "Pending",
-      note: note.trim() || "Group fund member",
-    };
-    const nextMembers = [...members, newMember];
-    persistGroupFundState(
-      {
-        members: nextMembers,
-        loans,
-        transactions,
-      },
-      onSaved,
-      {
-        processing: "Adding Member...",
-        successTitle: "Member Added",
-        successDetail: `${name.trim()} has been added to the fund.`,
-      }
+    const nextState = addMemberMutation(
+      { members, loans, transactions },
+      payload
     );
+    persistGroupFundState(nextState, onSaved, {
+      processing: "Adding Member...",
+      successTitle: "Member Added",
+      successDetail: `${payload.name.trim()} has been added to the fund.`,
+    });
   };
 
-  const handleUpdateMember = ({
-    id,
-    name,
-    mobile,
-    amount,
-    note,
-    status,
-  }: {
+  const handleUpdateMember = (payload: {
     id: number;
     name: string;
     mobile?: string;
@@ -643,58 +633,27 @@ function GroupFundAppInner({
     note: string;
     status: Member["status"];
   }) => {
-    const nextMembers = members.map((m) =>
-      m.id === id
-        ? {
-            ...m,
-            name,
-            mobile: mobile?.trim() || m.mobile?.trim() || DEFAULT_MEMBER_MOBILE,
-            amount,
-            note,
-            status,
-          }
-        : m
+    const nextState = updateMemberMutation(
+      { members, loans, transactions },
+      payload
     );
-    const nextLoans = loans.map((l) =>
-      l.memberId === id ? { ...l, memberName: name } : l
-    );
-    const nextTransactions = transactions.map((t) =>
-      t.memberId === id ? { ...t, memberName: name } : t
-    );
-    persistGroupFundState(
-      {
-        members: nextMembers,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Updating Member...",
-        successTitle: "Member Updated",
-        successDetail: `${name.trim()} details updated successfully.`,
-      }
-    );
+    persistGroupFundState(nextState, undefined, {
+      processing: "Updating Member...",
+      successTitle: "Member Updated",
+      successDetail: `${payload.name.trim()} details updated successfully.`,
+    });
   };
 
   const handleDeleteMember = (memberId: number) => {
-    const nextMembers = members.filter((m) => m.id !== memberId);
-    const nextLoans = loans.filter((l) => l.memberId !== memberId);
-    const nextTransactions = transactions.filter(
-      (t) => t.memberId !== memberId
+    const nextState = deleteMemberMutation(
+      { members, loans, transactions },
+      memberId
     );
-    persistGroupFundState(
-      {
-        members: nextMembers,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      () => openView("members"),
-      {
-        processing: "Deleting Member...",
-        successTitle: "Member Deleted",
-        successDetail: "Member and associated records removed.",
-      }
-    );
+    persistGroupFundState(nextState, () => openView("members"), {
+      processing: "Deleting Member...",
+      successTitle: "Member Deleted",
+      successDetail: "Member and associated records removed.",
+    });
   };
 
   const openMemberDetails = (
@@ -713,13 +672,7 @@ function GroupFundAppInner({
   };
 
   const handleAddPayment = (
-    {
-      memberId,
-      monthIndex,
-      shareAmount,
-      method,
-      note,
-    }: {
+    payload: {
       memberId: number;
       monthIndex: number;
       shareAmount: number;
@@ -729,107 +682,20 @@ function GroupFundAppInner({
     },
     onSaved?: () => void
   ) => {
-    const member = sortedMembers.find((m) => m.id === memberId);
-    if (!member) return;
-    if (
-      transactions.some(
-        (transaction) =>
-          transaction.kind === "share" &&
-          transaction.memberId === memberId &&
-          transaction.monthIndex === monthIndex
-      )
-    ) {
-      return;
-    }
-
-    const cm = getCycleMonth(monthIndex);
-    const nextSeq = transactions.length + 1;
-    const interestDue = getMemberInterestDueForMonth(
-      member,
-      monthIndex,
-      loans,
-      transactions
+    const nextState = addPaymentMutation(
+      { members, loans, transactions },
+      payload
     );
-    const interestBearingLoans = loans.filter((loan) => {
-      if (
-        loan.memberId !== memberId ||
-        monthIndex < loan.interestStartMonthIndex
-      ) {
-        return false;
-      }
-      const settledMonthIndex =
-        loan.settledMonthIndex ??
-        CYCLE_MONTHS.find((month) => month.short === loan.settledMonth)?.index;
-      return (
-        loan.status === "Active" ||
-        (settledMonthIndex !== undefined && monthIndex <= settledMonthIndex)
-      );
+    if (!nextState) return;
+    const member = members.find((m) => m.id === payload.memberId);
+    persistGroupFundState(nextState, onSaved, {
+      processing: "Saving Payment...",
+      successTitle: "Payment Saved",
+      successDetail: `Recorded contribution for ${member?.name ?? "member"}.`,
     });
-    const interestAllocations = allocateInterestAcrossLoans(
-      interestDue,
-      interestBearingLoans
-    );
-    const newTx: Transaction = {
-      id: `TXN-${cm.code}-${String(nextSeq).padStart(2, "0")}`,
-      kind: "share",
-      memberId: member.id,
-      memberName: member.name,
-      monthIndex,
-      month: cm.short,
-      shareAmount,
-      interestAmount: interestDue,
-      principalAmount: 0,
-      amount: shareAmount + interestDue,
-      date: `12 ${cm.short}`,
-      method,
-      status: "Paid",
-      note,
-    };
-    const nextTransactions = [newTx, ...transactions];
-    const nextLoans =
-      interestDue > 0
-        ? loans.map((loan) => {
-            if (
-              !interestBearingLoans.some(
-                (bearingLoan) => bearingLoan.id === loan.id
-              )
-            ) {
-              return loan;
-            }
-            if (loan.paidInterestMonths.includes(monthIndex)) return loan;
-            return {
-              ...loan,
-              monthsInterestPaid: loan.monthsInterestPaid + 1,
-              interestPaidTotal:
-                loan.interestPaidTotal + (interestAllocations.get(loan.id) ?? 0),
-              paidInterestMonths: [...loan.paidInterestMonths, monthIndex],
-            };
-          })
-        : loans;
-
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      onSaved,
-      {
-        processing: "Saving Payment...",
-        successTitle: "Payment Saved",
-        successDetail: `Recorded contribution for ${member.name}.`,
-      }
-    );
   };
 
-  const handleUpsertMonthPayment = ({
-    memberId,
-    monthIndex,
-    shareAmount,
-    interestAmount,
-    method,
-    note,
-  }: {
+  const handleUpsertMonthPayment = (payload: {
     memberId: number;
     monthIndex: number;
     shareAmount: number;
@@ -837,74 +703,21 @@ function GroupFundAppInner({
     method: PaymentMethod;
     note: string;
   }) => {
-    const member = sortedMembers.find((m) => m.id === memberId);
-    if (!member) return;
-    const cm = getCycleMonth(monthIndex);
-    const existing = transactions.find(
-      (t) =>
-        t.kind === "share" &&
-        t.memberId === memberId &&
-        t.monthIndex === monthIndex
+    const nextState = upsertMonthPaymentMutation(
+      { members, loans, transactions },
+      payload
     );
-
-    const nextTransactions = existing
-      ? transactions.map((t) =>
-          t.id === existing.id
-            ? {
-                ...t,
-                shareAmount,
-                interestAmount,
-                amount: shareAmount + interestAmount,
-                method,
-                note,
-              }
-            : t
-        )
-      : [
-          {
-            id: `TXN-${cm.code}-${String(transactions.length + 1).padStart(2, "0")}`,
-            kind: "share" as const,
-            memberId: member.id,
-            memberName: member.name,
-            monthIndex,
-            month: cm.short,
-            shareAmount,
-            interestAmount,
-            principalAmount: 0,
-            amount: shareAmount + interestAmount,
-            date: `12 ${cm.short}`,
-            method,
-            status: "Paid" as const,
-            note,
-          },
-          ...transactions,
-        ];
-
-    persistGroupFundState(
-      {
-        members,
-        loans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Updating Month Payment...",
-        successTitle: "Payment Updated",
-        successDetail: `${member.name} (${cm.short}) saved successfully.`,
-      }
-    );
+    if (!nextState) return;
+    const member = members.find((m) => m.id === payload.memberId);
+    const cm = getCycleMonth(payload.monthIndex);
+    persistGroupFundState(nextState, undefined, {
+      processing: "Updating Month Payment...",
+      successTitle: "Payment Updated",
+      successDetail: `${member?.name ?? "Member"} (${cm.short}) saved successfully.`,
+    });
   };
 
-  const handleUpdateTransaction = ({
-    id,
-    shareAmount,
-    interestAmount,
-    principalAmount,
-    method,
-    date,
-    status,
-    note,
-  }: {
+  const handleUpdateTransaction = (payload: {
     id: string;
     shareAmount: number;
     interestAmount: number;
@@ -914,454 +727,110 @@ function GroupFundAppInner({
     status: Transaction["status"];
     note: string;
   }) => {
-    const nextTransactions = transactions.map((t) =>
-      t.id === id
-        ? {
-            ...t,
-            shareAmount,
-            interestAmount,
-            principalAmount,
-            amount: shareAmount + interestAmount + principalAmount,
-            method,
-            date,
-            status,
-            note,
-          }
-        : t
+    const nextState = updateTransactionMutation(
+      { members, loans, transactions },
+      payload
     );
-    persistGroupFundState(
-      {
-        members,
-        loans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Updating Transaction...",
-        successTitle: "Transaction Updated",
-        successDetail: `${id} updated successfully.`,
-      }
-    );
+    persistGroupFundState(nextState, undefined, {
+      processing: "Updating Transaction...",
+      successTitle: "Transaction Updated",
+      successDetail: `${payload.id} updated successfully.`,
+    });
   };
 
   const handleDeleteTransaction = (txId: string) => {
-    const target = transactions.find((t) => t.id === txId);
-    if (!target) return;
-    const nextTransactions = transactions.filter((t) => t.id !== txId);
-
-    let nextLoans = loans;
-    if (target.kind === "loan_settlement") {
-      nextLoans = loans.map((l) =>
-        target.note.includes(l.id)
-          ? {
-              ...l,
-              status: "Active" as const,
-              settledMonth: undefined,
-              settledMonthIndex: undefined,
-              settledDate: undefined,
-            }
-          : l
-      );
-    } else if (target.kind === "share" && target.interestAmount > 0) {
-      const hasOtherMonthInterest = nextTransactions.some(
-        (t) =>
-          t.memberId === target.memberId &&
-          t.monthIndex === target.monthIndex &&
-          (t.kind === "share" || t.kind === "loan_settlement") &&
-          t.interestAmount > 0
-      );
-      if (!hasOtherMonthInterest) {
-        nextLoans = loans.map((l) => {
-          if (
-            l.memberId !== target.memberId ||
-            !l.paidInterestMonths.includes(target.monthIndex)
-          ) {
-            return l;
-          }
-          const updatedMonths = l.paidInterestMonths.filter(
-            (m) => m !== target.monthIndex
-          );
-          return {
-            ...l,
-            paidInterestMonths: updatedMonths,
-            monthsInterestPaid: updatedMonths.length,
-            interestPaidTotal: Math.max(
-              0,
-              l.interestPaidTotal - computeMonthlyInterest(l.principal)
-            ),
-          };
-        });
-      }
-    }
-
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Deleting Transaction...",
-        successTitle: "Transaction Deleted",
-        successDetail: `${txId} removed from ledger.`,
-      }
+    const nextState = deleteTransactionMutation(
+      { members, loans, transactions },
+      txId
     );
+    if (!nextState) return;
+    persistGroupFundState(nextState, undefined, {
+      processing: "Deleting Transaction...",
+      successTitle: "Transaction Deleted",
+      successDetail: `${txId} removed from ledger.`,
+    });
   };
 
   const handleCreateLoan = (
-    {
-      memberId,
-      principal,
-      issueMonthIndex,
-      issueDate,
-      method,
-      note,
-    }: CreateLoanPayload,
+    payload: CreateLoanPayload,
     onSaved?: () => void
   ) => {
-    const metrics = computeFundMetrics(transactions, loans);
-    if (principal <= 0 || principal > metrics.availableCashBalance) return;
-
-    const member = sortedMembers.find((m) => m.id === memberId);
-    if (!member) return;
-
-    if (issueMonthIndex < 1 || issueMonthIndex > CYCLE_MONTHS.length) {
-      return;
-    }
-
-    const issueCm = getCycleMonth(issueMonthIndex);
-    const interestStartIdx = issueMonthIndex + 1;
-    const interestStartCm =
-      interestStartIdx <= CYCLE_MONTHS.length
-        ? getCycleMonth(interestStartIdx)
-        : null;
-    const monthlyInterest = computeMonthlyInterest(principal);
-    const loanNum = loans.length + 1;
-    const loanId = `LOAN-${String(loanNum).padStart(2, "0")}`;
-
-    const newLoan: Loan = {
-      id: loanId,
-      memberId: member.id,
-      memberName: member.name,
-      principal,
-      issueMonthIndex,
-      issueMonth: issueCm.short,
-      issueDate,
-      interestStartMonthIndex: interestStartIdx,
-      interestStartMonth: interestStartCm?.short ?? "After cycle",
-      monthlyInterest,
-      method,
-      note,
-      status: "Active",
-      monthsInterestPaid: 0,
-      interestPaidTotal: 0,
-      paidInterestMonths: [],
-    };
-
-    const loanTx: Transaction = {
-      id: `TXN-LOAN-${issueCm.code}-${String(loanNum).padStart(2, "0")}`,
-      kind: "loan_issue",
-      memberId: member.id,
-      memberName: member.name,
-      monthIndex: issueMonthIndex,
-      month: issueCm.short,
-      shareAmount: 0,
-      interestAmount: 0,
-      principalAmount: principal,
-      amount: principal,
-      date: issueDate,
-      method,
-      status: "Disbursed",
-      note: `Loan ${loanId} issued (${note})`,
-    };
-
-    const nextLoans = [newLoan, ...loans];
-    const nextTransactions = [loanTx, ...transactions];
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      onSaved,
-      {
-        processing: "Creating Loan...",
-        successTitle: "Loan Created",
-        successDetail: `${loanId} issued to ${member.name}.`,
-      }
+    const nextState = createLoanMutation(
+      { members, loans, transactions },
+      payload
     );
+    if (!nextState) return;
+    const createdLoan = nextState.loans[0];
+    const member = members.find((m) => m.id === payload.memberId);
+    persistGroupFundState(nextState, onSaved, {
+      processing: "Creating Loan...",
+      successTitle: "Loan Created",
+      successDetail: `${createdLoan?.id ?? "Loan"} issued to ${member?.name ?? "member"}.`,
+    });
   };
 
-  const handleUpdateLoan = ({
-    loanId,
-    principal,
-    method,
-    note,
-  }: {
+  const handleUpdateLoan = (payload: {
     loanId: string;
     principal: number;
     method: PaymentMethod;
     note: string;
   }) => {
-    const monthlyInterest = computeMonthlyInterest(principal);
-    const nextLoans = loans.map((l) =>
-      l.id === loanId
-        ? { ...l, principal, monthlyInterest, method, note }
-        : l
+    const nextState = updateLoanMutation(
+      { members, loans, transactions },
+      payload
     );
-    const nextTransactions = transactions.map((t) =>
-      t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `)
-        ? {
-            ...t,
-            principalAmount: principal,
-            amount: principal,
-            method,
-            note: `Loan ${loanId} issued (${note})`,
-          }
-        : t
-    );
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Updating Loan...",
-        successTitle: "Loan Updated",
-        successDetail: `${loanId} updated successfully.`,
-      }
-    );
+    persistGroupFundState(nextState, undefined, {
+      processing: "Updating Loan...",
+      successTitle: "Loan Updated",
+      successDetail: `${payload.loanId} updated successfully.`,
+    });
   };
 
   const handleDeleteLoan = (loanId: string) => {
-    const nextLoans = loans.filter((l) => l.id !== loanId);
-    const nextTransactions = transactions.filter(
-      (t) => !(t.kind === "loan_issue" && t.note.startsWith(`Loan ${loanId} `))
+    const nextState = deleteLoanMutation(
+      { members, loans, transactions },
+      loanId
     );
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Deleting Loan...",
-        successTitle: "Loan Deleted",
-        successDetail: `${loanId} removed from records.`,
-      }
-    );
+    persistGroupFundState(nextState, undefined, {
+      processing: "Deleting Loan...",
+      successTitle: "Loan Deleted",
+      successDetail: `${loanId} removed from records.`,
+    });
   };
 
-  const handleRecordLoanMonthlyPayment = ({
-    loanId,
-    monthIndex,
-    method,
-  }: {
+  const handleRecordLoanMonthlyPayment = (payload: {
     loanId: string;
     monthIndex: number;
     method: PaymentMethod;
   }) => {
-    const loan = loans.find((l) => l.id === loanId && l.status === "Active");
-    if (!loan) return;
-
-    const member = sortedMembers.find((m) => m.id === loan.memberId);
-    if (!member) return;
-    if (
-      monthIndex <= loan.issueMonthIndex ||
-      monthIndex > CYCLE_MONTHS.length ||
-      transactions.some(
-        (transaction) =>
-          transaction.kind === "share" &&
-          transaction.memberId === member.id &&
-          transaction.monthIndex === monthIndex
-      )
-    ) {
-      return;
-    }
-
-    const cm = getCycleMonth(monthIndex);
-    const nextSeq = transactions.length + 1;
-    const interestDue = getMemberInterestDueForMonth(
-      member,
-      monthIndex,
-      loans,
-      transactions
+    const nextState = recordLoanMonthlyPaymentMutation(
+      { members, loans, transactions },
+      payload
     );
-    const interestBearingLoans = loans.filter(
-      (candidate) =>
-        candidate.memberId === member.id &&
-        candidate.status === "Active" &&
-        monthIndex >= candidate.interestStartMonthIndex
-    );
-    const interestAllocations = allocateInterestAcrossLoans(
-      interestDue,
-      interestBearingLoans
-    );
-
-    const paymentTx: Transaction = {
-      id: `TXN-${cm.code}-${String(nextSeq).padStart(2, "0")}`,
-      kind: "share",
-      memberId: member.id,
-      memberName: member.name,
-      monthIndex,
-      month: cm.short,
-      shareAmount: member.amount,
-      interestAmount: interestDue,
-      principalAmount: 0,
-      amount: member.amount + interestDue,
-      date: `12 ${cm.short}`,
-      method,
-      status: "Paid",
-      note: "Monthly share + 1% interest",
-    };
-
-    const nextTransactions = [paymentTx, ...transactions];
-    const nextLoans = loans.map((l) => {
-      if (
-        !interestBearingLoans.some((bearingLoan) => bearingLoan.id === l.id)
-      ) {
-        return l;
-      }
-      const alreadyPaid = l.paidInterestMonths.includes(monthIndex);
-      if (alreadyPaid) return l;
-      const interestAmount = interestAllocations.get(l.id) ?? 0;
-      return {
-        ...l,
-        monthsInterestPaid: l.monthsInterestPaid + 1,
-        interestPaidTotal: l.interestPaidTotal + interestAmount,
-        paidInterestMonths: [...l.paidInterestMonths, monthIndex],
-      };
+    if (!nextState) return;
+    const cm = getCycleMonth(payload.monthIndex);
+    persistGroupFundState(nextState, undefined, {
+      processing: "Recording Payment...",
+      successTitle: "Monthly Payment Recorded",
+      successDetail: `Recorded ${cm.short} payment for ${payload.loanId}.`,
     });
-
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Recording Payment...",
-        successTitle: "Monthly Payment Recorded",
-        successDetail: `Recorded ${cm.short} payment for ${loanId}.`,
-      }
-    );
   };
 
-  const handleSettleLoan = ({
-    loanId,
-    monthIndex,
-    method,
-  }: {
+  const handleSettleLoan = (payload: {
     loanId: string;
     monthIndex: number;
     method: PaymentMethod;
   }) => {
-    const loan = loans.find((l) => l.id === loanId && l.status === "Active");
-    if (!loan) return;
-    if (
-      monthIndex < loan.issueMonthIndex ||
-      monthIndex < 1 ||
-      monthIndex > CYCLE_MONTHS.length
-    ) {
-      return;
-    }
-
-    const cm = getCycleMonth(monthIndex);
-    const settleDate = `25 ${cm.short}`;
-    const settleSeq = transactions.length + 1;
-    const memberActiveLoans = loans.filter(
-      (candidate) =>
-        candidate.memberId === loan.memberId &&
-        candidate.status === "Active" &&
-        monthIndex >= candidate.interestStartMonthIndex
+    const nextState = settleLoanMutation(
+      { members, loans, transactions },
+      payload
     );
-    const interestAlreadyPaid = memberActiveLoans.some((candidate) =>
-      candidate.paidInterestMonths.includes(monthIndex)
-    );
-    const interestDue = interestAlreadyPaid
-      ? 0
-      : computeMonthlyInterest(
-          memberActiveLoans.reduce(
-            (sum, candidate) => sum + candidate.principal,
-            0
-          )
-        );
-    const interestAllocations = allocateInterestAcrossLoans(
-      interestDue,
-      memberActiveLoans
-    );
-
-    const settleTx: Transaction = {
-      id: `TXN-LOAN-SET-${String(settleSeq).padStart(2, "0")}`,
-      kind: "loan_settlement",
-      memberId: loan.memberId,
-      memberName: loan.memberName,
-      monthIndex,
-      month: cm.short,
-      shareAmount: 0,
-      interestAmount: interestDue,
-      principalAmount: loan.principal,
-      amount: loan.principal + interestDue,
-      date: settleDate,
-      method,
-      status: "Settled",
-      note: `Full settlement of ${loan.id} (Principal + final 1% interest)`,
-    };
-
-    const nextTransactions = [settleTx, ...transactions];
-    const nextLoans = loans.map((l) => {
-      const interestPaid = interestAllocations.get(l.id) ?? 0;
-      const bearsInterestThisMonth = memberActiveLoans.some(
-        (activeLoan) => activeLoan.id === l.id
-      );
-      const interestNotPreviouslyPaid =
-        bearsInterestThisMonth &&
-        interestDue > 0 &&
-        !l.paidInterestMonths.includes(monthIndex);
-      if (l.id === loanId) {
-        return {
-          ...l,
-          status: "Settled" as const,
-          monthsInterestPaid:
-            l.monthsInterestPaid + (interestNotPreviouslyPaid ? 1 : 0),
-          interestPaidTotal: l.interestPaidTotal + interestPaid,
-          paidInterestMonths: interestNotPreviouslyPaid
-            ? [...l.paidInterestMonths, monthIndex]
-            : l.paidInterestMonths,
-          settledMonth: cm.short,
-          settledMonthIndex: monthIndex,
-          settledDate: settleDate,
-        };
-      }
-      if (!interestNotPreviouslyPaid) {
-        return l;
-      }
-      return {
-        ...l,
-        monthsInterestPaid: l.monthsInterestPaid + 1,
-        interestPaidTotal: l.interestPaidTotal + interestPaid,
-        paidInterestMonths: [...l.paidInterestMonths, monthIndex],
-      };
+    if (!nextState) return;
+    persistGroupFundState(nextState, undefined, {
+      processing: "Settling Loan...",
+      successTitle: "Loan Settled",
+      successDetail: `${payload.loanId} marked as settled.`,
     });
-
-    persistGroupFundState(
-      {
-        members,
-        loans: nextLoans,
-        transactions: nextTransactions,
-      },
-      undefined,
-      {
-        processing: "Settling Loan...",
-        successTitle: "Loan Settled",
-        successDetail: `${loanId} marked as settled.`,
-      }
-    );
   };
 
   const activeLoansCount = loans.filter((l) => l.status === "Active").length;

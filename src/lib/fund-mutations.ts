@@ -19,6 +19,187 @@ export interface FundStateSnapshot {
   transactions: Transaction[];
 }
 
+function nextNumericSequenceForPrefix(
+  ids: Iterable<string>,
+  prefix: string,
+  minSequence = 1
+): number {
+  let maxSeq = 0;
+  for (const id of ids) {
+    if (!id.startsWith(prefix)) continue;
+    const suffix = id.slice(prefix.length);
+    if (/^\d+$/.test(suffix)) {
+      maxSeq = Math.max(maxSeq, Number(suffix));
+    }
+  }
+  return Math.max(minSequence, maxSeq + 1);
+}
+
+function generateUniquePrefixedId(
+  prefix: string,
+  existingIds: Set<string>,
+  minSequence = 1
+): string {
+  let seq = nextNumericSequenceForPrefix(existingIds, prefix, minSequence);
+  let candidate = `${prefix}${String(seq).padStart(2, "0")}`;
+  while (existingIds.has(candidate)) {
+    seq += 1;
+    candidate = `${prefix}${String(seq).padStart(2, "0")}`;
+  }
+  return candidate;
+}
+
+function generateNextLoanId(loans: Pick<Loan, "id">[]): string {
+  const existingIds = new Set(loans.map((loan) => loan.id));
+  return generateUniquePrefixedId("LOAN-", existingIds, loans.length + 1);
+}
+
+function generateNextShareTransactionId(
+  monthCode: string,
+  transactions: Pick<Transaction, "id">[]
+): string {
+  const existingIds = new Set(transactions.map((tx) => tx.id));
+  return generateUniquePrefixedId(
+    `TXN-${monthCode}-`,
+    existingIds,
+    transactions.length + 1
+  );
+}
+
+function generateNextLoanIssueTransactionId(
+  monthCode: string,
+  loanId: string,
+  transactions: Pick<Transaction, "id">[]
+): string {
+  const existingIds = new Set(transactions.map((tx) => tx.id));
+  const loanSuffix = loanId.replace(/^LOAN-/, "");
+  const parsedSuffix = /^\d+$/.test(loanSuffix) ? Number(loanSuffix) : 1;
+  return generateUniquePrefixedId(
+    `TXN-LOAN-${monthCode}-`,
+    existingIds,
+    parsedSuffix
+  );
+}
+
+function generateNextLoanSettlementTransactionId(
+  transactions: Pick<Transaction, "id">[]
+): string {
+  const existingIds = new Set(transactions.map((tx) => tx.id));
+  return generateUniquePrefixedId(
+    "TXN-LOAN-SET-",
+    existingIds,
+    transactions.length + 1
+  );
+}
+
+function getTransactionIdPrefix(tx: Transaction): string {
+  const cm = getCycleMonth(tx.monthIndex);
+  if (tx.kind === "loan_issue") return `TXN-LOAN-${cm.code}-`;
+  if (tx.kind === "loan_settlement") return "TXN-LOAN-SET-";
+  return `TXN-${cm.code}-`;
+}
+
+function hasDuplicateIds<T extends { id: string }>(items: T[]): boolean {
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item.id || seen.has(item.id)) return true;
+    seen.add(item.id);
+  }
+  return false;
+}
+
+/**
+ * Repairs any duplicate loan or transaction IDs in persisted/cached state
+ * while preserving oldest entries and all financial amounts.
+ */
+export function normalizeFundState<T extends FundStateSnapshot>(state: T): T {
+  const loansHaveDuplicates = hasDuplicateIds(state.loans);
+  const txsHaveDuplicates = hasDuplicateIds(state.transactions);
+  if (!loansHaveDuplicates && !txsHaveDuplicates) {
+    return state;
+  }
+
+  let nextLoans = state.loans;
+  const renamedLoans: Array<{ oldId: string; newId: string; loan: Loan }> = [];
+
+  if (loansHaveDuplicates) {
+    const reservedLoanIds = new Set(
+      state.loans.map((l) => l.id).filter(Boolean)
+    );
+    const seenLoanIds = new Set<string>();
+    const repaired = [...state.loans];
+
+    // Walk oldest-to-newest (array is newest-first) so original records keep their ID.
+    for (let i = repaired.length - 1; i >= 0; i -= 1) {
+      const loan = repaired[i];
+      if (loan.id && !seenLoanIds.has(loan.id)) {
+        seenLoanIds.add(loan.id);
+        continue;
+      }
+      const oldId = loan.id;
+      const newId = generateUniquePrefixedId("LOAN-", reservedLoanIds, 1);
+      reservedLoanIds.add(newId);
+      seenLoanIds.add(newId);
+      repaired[i] = { ...loan, id: newId };
+      if (oldId) {
+        renamedLoans.push({ oldId, newId, loan });
+      }
+    }
+    nextLoans = repaired;
+  }
+
+  let nextTransactions = state.transactions;
+  if (txsHaveDuplicates || renamedLoans.length > 0) {
+    const reservedTxIds = new Set(
+      state.transactions.map((t) => t.id).filter(Boolean)
+    );
+    const seenTxIds = new Set<string>();
+    const repairedTxs = [...state.transactions];
+    const pendingRenames = [...renamedLoans].reverse();
+
+    if (pendingRenames.length > 0) {
+      for (let i = 0; i < repairedTxs.length; i += 1) {
+        const tx = repairedTxs[i];
+        if (tx.kind !== "loan_issue") continue;
+        const matchIdx = pendingRenames.findIndex(
+          (entry) =>
+            tx.memberId === entry.loan.memberId &&
+            tx.monthIndex === entry.loan.issueMonthIndex &&
+            tx.principalAmount === entry.loan.principal &&
+            tx.note.startsWith(`Loan ${entry.oldId} `)
+        );
+        if (matchIdx !== -1) {
+          const [matched] = pendingRenames.splice(matchIdx, 1);
+          repairedTxs[i] = {
+            ...tx,
+            note: `Loan ${matched.newId}${tx.note.slice(`Loan ${matched.oldId}`.length)}`,
+          };
+        }
+      }
+    }
+
+    for (let i = repairedTxs.length - 1; i >= 0; i -= 1) {
+      const tx = repairedTxs[i];
+      if (tx.id && !seenTxIds.has(tx.id)) {
+        seenTxIds.add(tx.id);
+        continue;
+      }
+      const prefix = getTransactionIdPrefix(tx);
+      const newId = generateUniquePrefixedId(prefix, reservedTxIds, 1);
+      reservedTxIds.add(newId);
+      seenTxIds.add(newId);
+      repairedTxs[i] = { ...tx, id: newId };
+    }
+    nextTransactions = repairedTxs;
+  }
+
+  return {
+    ...state,
+    loans: nextLoans,
+    transactions: nextTransactions,
+  };
+}
+
 export function addMemberMutation(
   state: FundStateSnapshot,
   payload: { name: string; mobile?: string; amount: number; note: string }
@@ -109,7 +290,6 @@ export function addPaymentMutation(
   }
 
   const cm = getCycleMonth(payload.monthIndex);
-  const nextSeq = state.transactions.length + 1;
   const interestDue = getMemberInterestDueForMonth(
     member,
     payload.monthIndex,
@@ -136,7 +316,7 @@ export function addPaymentMutation(
     interestBearingLoans
   );
   const newTx: Transaction = {
-    id: `TXN-${cm.code}-${String(nextSeq).padStart(2, "0")}`,
+    id: generateNextShareTransactionId(cm.code, state.transactions),
     kind: "share",
     memberId: member.id,
     memberName: member.name,
@@ -217,7 +397,7 @@ export function upsertMonthPaymentMutation(
       )
     : [
         {
-          id: `TXN-${cm.code}-${String(state.transactions.length + 1).padStart(2, "0")}`,
+          id: generateNextShareTransactionId(cm.code, state.transactions),
           kind: "share" as const,
           memberId: member.id,
           memberName: member.name,
@@ -366,8 +546,7 @@ export function createLoanMutation(
       ? getCycleMonth(interestStartIdx)
       : null;
   const monthlyInterest = computeMonthlyInterest(payload.principal);
-  const loanNum = state.loans.length + 1;
-  const loanId = `LOAN-${String(loanNum).padStart(2, "0")}`;
+  const loanId = generateNextLoanId(state.loans);
 
   const newLoan: Loan = {
     id: loanId,
@@ -397,7 +576,11 @@ export function createLoanMutation(
   }
 
   const loanTx: Transaction = {
-    id: `TXN-LOAN-${issueCm.code}-${String(loanNum).padStart(2, "0")}`,
+    id: generateNextLoanIssueTransactionId(
+      issueCm.code,
+      loanId,
+      state.transactions
+    ),
     kind: "loan_issue",
     memberId: member.id,
     memberName: member.name,
@@ -434,7 +617,11 @@ export function approveLoanMutation(
   }
   const issueCm = getCycleMonth(loan.issueMonthIndex);
   const loanTx: Transaction = {
-    id: `TXN-LOAN-${issueCm.code}-${loan.id.replace("LOAN-", "")}`,
+    id: generateNextLoanIssueTransactionId(
+      issueCm.code,
+      loan.id,
+      state.transactions
+    ),
     kind: "loan_issue",
     memberId: loan.memberId,
     memberName: loan.memberName,
@@ -549,7 +736,6 @@ export function recordLoanMonthlyPaymentMutation(
   }
 
   const cm = getCycleMonth(payload.monthIndex);
-  const nextSeq = state.transactions.length + 1;
   const interestDue = getMemberInterestDueForMonth(
     member,
     payload.monthIndex,
@@ -568,7 +754,7 @@ export function recordLoanMonthlyPaymentMutation(
   );
 
   const paymentTx: Transaction = {
-    id: `TXN-${cm.code}-${String(nextSeq).padStart(2, "0")}`,
+    id: generateNextShareTransactionId(cm.code, state.transactions),
     kind: "share",
     memberId: member.id,
     memberName: member.name,
@@ -624,7 +810,6 @@ export function settleLoanMutation(
 
   const cm = getCycleMonth(payload.monthIndex);
   const settleDate = `25 ${cm.short}`;
-  const settleSeq = state.transactions.length + 1;
   const memberActiveLoans = state.loans.filter(
     (candidate) =>
       candidate.memberId === loan.memberId &&
@@ -648,7 +833,7 @@ export function settleLoanMutation(
   );
 
   const settleTx: Transaction = {
-    id: `TXN-LOAN-SET-${String(settleSeq).padStart(2, "0")}`,
+    id: generateNextLoanSettlementTransactionId(state.transactions),
     kind: "loan_settlement",
     memberId: loan.memberId,
     memberName: loan.memberName,

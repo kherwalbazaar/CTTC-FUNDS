@@ -294,6 +294,176 @@ export function getMemberBillingForMonth(
   };
 }
 
+export interface MemberScheduleEntryInput {
+  month: string;
+  loanTaken?: number;
+  loanRepaid?: number;
+  status: "Paid" | "Pending" | string;
+  shareAmount?: number;
+  interestAmount?: number;
+}
+
+export interface MemberScheduleInput {
+  monthlyShareFee: number;
+  interestRate?: number;
+  interestShare?: number;
+  schedule: MemberScheduleEntryInput[];
+}
+
+export interface MemberScheduleRow {
+  month: string;
+  loanTaken: number;
+  loanRepaid: number;
+  runningLoanBalance: number;
+  monthlyInterest: number;
+  shareAmount: number;
+  payable: number;
+  status: "Paid" | "Pending" | string;
+}
+
+export interface MemberFundScheduleSummary {
+  monthlyShareFee: number;
+  loanAmount: number;
+  totalPaid: number;
+  totalSharePaid: number;
+  totalInterestCharged: number;
+  interestShare: number;
+  youWillGet: number;
+}
+
+export interface MemberFundScheduleResult {
+  rows: MemberScheduleRow[];
+  summary: MemberFundScheduleSummary;
+}
+
+/**
+ * Calculates a member's month-by-month fund schedule and summary.
+ * 1% interest is charged on the loan balance carried in from previous months,
+ * then the running loan balance is updated with current-month loans taken/repaid.
+ */
+export function calculateMemberFundSchedule(
+  member: MemberScheduleInput
+): MemberFundScheduleResult {
+  const shareFee = Math.max(0, Number(member.monthlyShareFee) || 0);
+  const parsedRate =
+    member.interestRate !== undefined && member.interestRate !== null
+      ? Number(member.interestRate)
+      : 0.01;
+  const rate =
+    Number.isFinite(parsedRate) && parsedRate >= 0 ? parsedRate : 0.01;
+  const interestShare = Number(member.interestShare) || 0;
+
+  let runningLoanBalance = 0;
+  let totalPaid = 0;
+  let totalSharePaid = 0;
+  let totalInterestCharged = 0;
+
+  const rows: MemberScheduleRow[] = (member.schedule ?? []).map((entry) => {
+    const loanTaken = Math.max(0, Number(entry.loanTaken) || 0);
+    const loanRepaid = Math.max(0, Number(entry.loanRepaid) || 0);
+
+    // 1. Charge 1% interest on the balance CARRIED IN from previous months
+    const defaultInterest = Math.round(runningLoanBalance * rate);
+    const effectiveShare =
+      entry.status === "Paid" && entry.shareAmount !== undefined
+        ? Math.max(0, Number(entry.shareAmount) || 0)
+        : shareFee;
+    const monthlyInterest =
+      entry.status === "Paid" && entry.interestAmount !== undefined
+        ? Math.max(0, Number(entry.interestAmount) || 0)
+        : defaultInterest;
+    const payable = effectiveShare + monthlyInterest;
+
+    if (entry.status === "Paid") {
+      totalPaid += payable;
+      totalSharePaid += effectiveShare;
+      totalInterestCharged += monthlyInterest;
+    }
+
+    // 2. THEN update the running balance for NEXT month's interest
+    runningLoanBalance = Math.max(
+      0,
+      runningLoanBalance + loanTaken - loanRepaid
+    );
+
+    return {
+      month: entry.month,
+      loanTaken,
+      loanRepaid,
+      runningLoanBalance,
+      monthlyInterest,
+      shareAmount: effectiveShare,
+      payable,
+      status: entry.status,
+    };
+  });
+
+  const youWillGet = totalSharePaid + interestShare - runningLoanBalance;
+
+  return {
+    rows,
+    summary: {
+      monthlyShareFee: shareFee,
+      loanAmount: runningLoanBalance,
+      totalPaid,
+      totalSharePaid,
+      totalInterestCharged,
+      interestShare,
+      youWillGet,
+    },
+  };
+}
+
+export function buildMemberFundSchedule(
+  member: Member,
+  transactions: Transaction[],
+  loans: Loan[]
+): MemberFundScheduleResult {
+  const entitlement = computeMemberEntitlement(member, transactions, loans);
+  const memberTransactions = transactions.filter(
+    (t) => t.memberId === member.id
+  );
+  const memberLoans = loans.filter(
+    (l) =>
+      l.memberId === member.id &&
+      (l.status === "Active" || l.status === "Settled")
+  );
+
+  const schedule: MemberScheduleEntryInput[] = CYCLE_MONTHS.map((cm) => {
+    const monthTx = memberTransactions.find(
+      (t) => t.kind === "share" && t.monthIndex === cm.index
+    );
+    const loanTaken = memberLoans
+      .filter((l) => l.issueMonthIndex === cm.index)
+      .reduce((sum, l) => sum + l.principal, 0);
+    const loanRepaid = memberLoans
+      .filter((l) => {
+        if (l.status !== "Settled") return false;
+        const settledIndex =
+          l.settledMonthIndex ??
+          CYCLE_MONTHS.find((m) => m.short === l.settledMonth)?.index;
+        return settledIndex === cm.index;
+      })
+      .reduce((sum, l) => sum + l.principal, 0);
+
+    return {
+      month: cm.full,
+      loanTaken,
+      loanRepaid,
+      status: monthTx ? "Paid" : "Pending",
+      shareAmount: monthTx?.shareAmount,
+      interestAmount: monthTx?.interestAmount,
+    };
+  });
+
+  return calculateMemberFundSchedule({
+    monthlyShareFee: member.amount,
+    interestRate: 0.01,
+    interestShare: entitlement.accumulatedInterestShare,
+    schedule,
+  });
+}
+
 export interface MemberEntitlement {
   accumulatedShare: number;
   accumulatedInterestShare: number;

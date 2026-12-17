@@ -30,6 +30,7 @@ import {
   deleteLoanMutation,
   deleteMemberMutation,
   deleteTransactionMutation,
+  normalizeFundState,
   recordLoanMonthlyPaymentMutation,
   rejectLoanMutation,
   settleLoanMutation,
@@ -210,9 +211,10 @@ function AdminWorkspaceInner({
     void loadLocalGroupFundData().then(({ cached, pending }) => {
       if (cancelled) return;
       if (cached) {
-        setMembers(cached.state.members);
-        setLoans(cached.state.loans);
-        setTransactions(cached.state.transactions);
+        const normalizedCached = normalizeFundState(cached.state);
+        setMembers(normalizedCached.members);
+        setLoans(normalizedCached.loans);
+        setTransactions(normalizedCached.transactions);
         setRemoteUpdatedAt(cached.updatedAt);
         if (cached.lastSyncedAt) {
           lastSyncedAtRef.current = cached.lastSyncedAt;
@@ -220,11 +222,16 @@ function AdminWorkspaceInner({
         }
       }
       if (pending) {
-        queuedWriteRef.current = pending;
-        setQueuedWrite(pending);
-        setMembers(pending.state.members);
-        setLoans(pending.state.loans);
-        setTransactions(pending.state.transactions);
+        const normalizedPendingState = normalizeFundState(pending.state);
+        const normalizedPending = {
+          ...pending,
+          state: normalizedPendingState,
+        };
+        queuedWriteRef.current = normalizedPending;
+        setQueuedWrite(normalizedPending);
+        setMembers(normalizedPendingState.members);
+        setLoans(normalizedPendingState.loans);
+        setTransactions(normalizedPendingState.transactions);
       }
 
       unsubscribe = subscribeGroupFundState(
@@ -247,9 +254,10 @@ function AdminWorkspaceInner({
             return;
           }
 
-          setMembers(remote.members);
-          setLoans(remote.loans);
-          setTransactions(remote.transactions);
+          const normalizedRemote = normalizeFundState(remote);
+          setMembers(normalizedRemote.members);
+          setLoans(normalizedRemote.loans);
+          setTransactions(normalizedRemote.transactions);
           setDataError("");
 
           const syncedAt = isFromCache ? lastSyncedAtRef.current : Date.now();
@@ -258,7 +266,7 @@ function AdminWorkspaceInner({
             setLastSyncedAt(syncedAt);
           }
           void cacheGroupFundData({
-            state: remote,
+            state: normalizedRemote,
             updatedAt: nextRemoteVersion,
             lastSyncedAt: syncedAt,
           });

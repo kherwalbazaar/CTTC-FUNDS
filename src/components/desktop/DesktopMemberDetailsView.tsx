@@ -4,7 +4,7 @@ import { useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   CYCLE_MONTHS,
   DEFAULT_MEMBER_MOBILE,
-  computeMemberEntitlement,
+  buildMemberFundSchedule,
   formatINR,
   getCycleMonth,
   getMaxRecordableCycleMonthIndex,
@@ -48,6 +48,8 @@ interface MemberMonthRow {
   cm: CycleMonth;
   monthTx: Transaction | null;
   loanIssued: number;
+  loanRepaid: number;
+  runningLoanBalance: number;
   isPaid: boolean;
   shareAmount: number;
   interestAmount: number;
@@ -71,7 +73,8 @@ export function DesktopMemberDetailsView({
     () => Math.min(CYCLE_MONTHS.length, activeMonthIndex + 1)
   );
   const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
-  const entitlement = computeMemberEntitlement(member, transactions, loans);
+  const fundSchedule = buildMemberFundSchedule(member, transactions, loans);
+  const { summary } = fundSchedule;
   const memberTransactions = transactions.filter(
     (t) => t.memberId === member.id
   );
@@ -107,27 +110,22 @@ export function DesktopMemberDetailsView({
   const [monthError, setMonthError] = useState("");
 
   const q = searchQuery.trim().toLowerCase();
-  const rows: MemberMonthRow[] = CYCLE_MONTHS.map((cm) => {
+  const rows: MemberMonthRow[] = CYCLE_MONTHS.map((cm, idx) => {
     const monthTx =
       memberTransactions.find(
         (t) => t.kind === "share" && t.monthIndex === cm.index
       ) ?? null;
-    const loanIssued = loans
-      .filter((l) => l.memberId === member.id && l.issueMonthIndex === cm.index)
-      .reduce((sum, l) => sum + l.principal, 0);
-    const monthBilling = getMemberBillingForMonth(member, cm.index, loans);
-    const shareAmount = monthTx ? monthTx.shareAmount : monthBilling.shareFee;
-    const interestAmount = monthTx
-      ? monthTx.interestAmount
-      : monthBilling.loanInterest;
+    const scheduleRow = fundSchedule.rows[idx];
     return {
       cm,
       monthTx,
-      loanIssued,
-      isPaid: Boolean(monthTx),
-      shareAmount,
-      interestAmount,
-      payableTotal: shareAmount + interestAmount,
+      loanIssued: scheduleRow.loanTaken,
+      loanRepaid: scheduleRow.loanRepaid,
+      runningLoanBalance: scheduleRow.runningLoanBalance,
+      isPaid: scheduleRow.status === "Paid",
+      shareAmount: scheduleRow.shareAmount,
+      interestAmount: scheduleRow.monthlyInterest,
+      payableTotal: scheduleRow.payable,
     };
   }).filter((row) => {
     const matchesStatus =
@@ -243,6 +241,36 @@ export function DesktopMemberDetailsView({
           <span className="font-semibold text-blue-700 tabular-nums">
             {formatINR(r.loanIssued)}
           </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "interest",
+      header: "1% Interest",
+      align: "right",
+      sortValue: (r) => r.interestAmount,
+      render: (r) =>
+        r.interestAmount > 0 ? (
+          <span className="font-medium text-amber-700 tabular-nums">
+            {formatINR(r.interestAmount)}
+          </span>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
+    },
+    {
+      key: "balance",
+      header: "Loan Balance",
+      align: "right",
+      sortValue: (r) => r.runningLoanBalance,
+      render: (r) =>
+        r.runningLoanBalance > 0 ? (
+          <span className="font-medium text-slate-700 tabular-nums">
+            {formatINR(r.runningLoanBalance)}
+          </span>
+        ) : r.loanRepaid > 0 ? (
+          <span className="text-xs font-medium text-emerald-700">Settled</span>
         ) : (
           <span className="text-slate-400">—</span>
         ),
@@ -385,7 +413,7 @@ export function DesktopMemberDetailsView({
             Monthly Share Fee
           </div>
           <div className="text-xl font-bold text-emerald-700 mt-1 tabular-nums">
-            {formatINR(billing.shareFee)}
+            {formatINR(summary.monthlyShareFee)}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
@@ -397,17 +425,17 @@ export function DesktopMemberDetailsView({
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500">Loan Amount</div>
           <div className="text-xl font-bold text-slate-900 mt-1 tabular-nums">
-            {formatINR(billing.activeLoanPrincipalTotal)}
+            {formatINR(summary.loanAmount)}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-xs">
           <div className="text-xs font-medium text-slate-500">You will Get</div>
           <div
             className={`text-xl font-bold mt-1 tabular-nums ${
-              entitlement.youWillGet < 0 ? "text-red-600" : "text-emerald-700"
+              summary.youWillGet < 0 ? "text-red-600" : "text-emerald-700"
             }`}
           >
-            {formatINR(entitlement.youWillGet)}
+            {formatINR(summary.youWillGet)}
           </div>
         </div>
       </div>

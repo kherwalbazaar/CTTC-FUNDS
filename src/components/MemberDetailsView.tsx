@@ -3,7 +3,7 @@
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   CYCLE_MONTHS,
-  computeMemberEntitlement,
+  buildMemberFundSchedule,
   formatINR,
   getCycleMonth,
   getMaxRecordableCycleMonthIndex,
@@ -45,10 +45,10 @@ export function MemberDetailsView({
     () => getMaxRecordableCycleMonthIndex(activeMonthIndex),
     () => Math.min(CYCLE_MONTHS.length, activeMonthIndex + 1)
   );
-  const billing = getMemberBillingForMonth(member, activeMonthIndex, loans);
-  const entitlement = computeMemberEntitlement(member, transactions, loans);
-  const isNegativeEntitlement = entitlement.youWillGet < 0;
-  const isReducedByLoan = entitlement.activeLoanAmount > 0;
+  const fundSchedule = buildMemberFundSchedule(member, transactions, loans);
+  const { summary } = fundSchedule;
+  const isNegativeEntitlement = summary.youWillGet < 0;
+  const isReducedByLoan = summary.loanAmount > 0;
   const memberTransactions = transactions.filter(
     (t) => t.memberId === member.id
   );
@@ -145,7 +145,7 @@ export function MemberDetailsView({
               Monthly Share Fee
             </div>
             <div className="text-lg font-black text-[#127a2a] mt-0.5 tabular-nums">
-              {formatINR(billing.shareFee)}
+              {formatINR(summary.monthlyShareFee)}
             </div>
           </div>
 
@@ -163,7 +163,7 @@ export function MemberDetailsView({
               Loan Amount
             </div>
             <div className="text-lg font-black text-[#7e1856] mt-0.5 tabular-nums">
-              {formatINR(billing.activeLoanPrincipalTotal)}
+              {formatINR(summary.loanAmount)}
             </div>
           </div>
 
@@ -196,7 +196,7 @@ export function MemberDetailsView({
                     : "text-[#127a2a]"
               }`}
             >
-              {formatINR(entitlement.youWillGet)}
+              {formatINR(summary.youWillGet)}
             </div>
           </div>
         </div>
@@ -227,25 +227,11 @@ export function MemberDetailsView({
           </div>
 
           <div className="divide-y divide-slate-200/90">
-            {CYCLE_MONTHS.map((cm) => {
-              const monthTx = memberTransactions.find(
-                (t) => t.kind === "share" && t.monthIndex === cm.index
-              );
-              const loanTotalInMonth = loans
-                .filter(
-                  (l) =>
-                    l.memberId === member.id && l.issueMonthIndex === cm.index
-                )
-                .reduce((sum, l) => sum + l.principal, 0);
-              const isPaid = Boolean(monthTx);
-              const monthBilling = getMemberBillingForMonth(
-                member,
-                cm.index,
-                loans
-              );
-              const displayTotal = monthTx
-                ? monthTx.shareAmount + monthTx.interestAmount
-                : monthBilling.totalPayable;
+            {CYCLE_MONTHS.map((cm, idx) => {
+              const scheduleRow = fundSchedule.rows[idx];
+              const loanTotalInMonth = scheduleRow.loanTaken;
+              const isPaid = scheduleRow.status === "Paid";
+              const displayTotal = scheduleRow.payable;
               const canRecord = isPaid || cm.index <= maxRecordableMonthIndex;
 
               return (
