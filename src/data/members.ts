@@ -125,6 +125,23 @@ export function computeMonthlyInterest(principal: number): number {
   return Math.round(principal * 0.01);
 }
 
+function parseLoanSequence(loanId: string): number {
+  const match = /^LOAN-(\d+)$/.exec(loanId);
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * Sorts loans from most recent issue month to oldest, breaking ties by
+ * highest loan sequence number (most recently created first).
+ */
+export function sortLoansRecentFirst(loans: Loan[]): Loan[] {
+  return [...loans].sort(
+    (a, b) =>
+      b.issueMonthIndex - a.issueMonthIndex ||
+      parseLoanSequence(b.id) - parseLoanSequence(a.id)
+  );
+}
+
 export function allocateInterestAcrossLoans(
   totalInterest: number,
   loans: Loan[]

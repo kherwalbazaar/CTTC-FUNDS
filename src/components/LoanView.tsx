@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   computeFundMetrics,
   formatINR,
+  sortLoansRecentFirst,
   type Loan,
   type Member,
   type PaymentMethod,
@@ -58,10 +59,12 @@ export function LoanView({
   const sortedMembers = [...members].sort((a, b) => b.amount - a.amount);
   const [filterTab, setFilterTab] = useState<"Active" | "Settled" | "All">("All");
 
-  const filteredLoans = loans.filter((l) => {
-    if (filterTab === "All") return true;
-    return l.status === filterTab;
-  });
+  const filteredLoans = sortLoansRecentFirst(
+    loans.filter((l) => {
+      if (filterTab === "All") return true;
+      return l.status === filterTab;
+    })
+  );
 
   const activeCount = loans.filter((l) => l.status === "Active").length;
   const settledCount = loans.filter((l) => l.status === "Settled").length;

@@ -120,7 +120,7 @@ export function TransactionsView({
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search by member, TXN ID, month, or mode..."
+              placeholder="Search by member, TXN ID, or month..."
               className="w-full bg-white text-slate-800 placeholder-slate-400 text-xs font-semibold pl-9 pr-3 py-2.5 rounded-full border border-blue-200 shadow-2xs focus:outline-none focus:ring-2 focus:ring-blue-400"
             />
           </div>
@@ -137,10 +137,9 @@ export function TransactionsView({
         </div>
 
         <section className="rounded-2xl bg-white border border-blue-200/90 shadow-md overflow-hidden">
-          <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2.5 text-[10.5px] sm:text-xs font-extrabold">
+          <div className="bg-gradient-to-r from-[#1e73f0] to-[#0e58cf] text-white grid grid-cols-4 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2.5 text-[10.5px] sm:text-xs font-extrabold">
             <div className="min-w-0 text-left truncate">Member</div>
-            <div className="min-w-0 text-center truncate">TXN ID</div>
-            <div className="min-w-0 text-center truncate">Mode</div>
+            <div className="min-w-0 text-center truncate">TXN Month</div>
             <div className="min-w-0 text-right truncate">Amount</div>
             <div className="min-w-0 text-center truncate">Status</div>
           </div>
@@ -156,7 +155,7 @@ export function TransactionsView({
                   key={t.id}
                   className="px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs odd:bg-white even:bg-[#f4f8ff] space-y-1.5"
                 >
-                  <div className="grid grid-cols-5 gap-1.5 sm:gap-2 items-center">
+                  <div className="grid grid-cols-4 gap-1.5 sm:gap-2 items-center">
                     <div className="min-w-0 text-left">
                       <div
                         className="font-bold text-slate-900 truncate"
@@ -167,12 +166,9 @@ export function TransactionsView({
                     </div>
                     <div
                       className="min-w-0 text-center text-[10px] sm:text-xs font-bold text-[#0a2c7a] truncate tabular-nums"
-                      title={t.id}
+                      title={`${t.month} (${t.id})`}
                     >
-                      {t.id}
-                    </div>
-                    <div className="min-w-0 text-center text-[10px] sm:text-xs font-semibold text-slate-700 truncate">
-                      {t.method}
+                      {t.month}
                     </div>
                     <div
                       className={`min-w-0 text-right font-black tabular-nums whitespace-nowrap ${

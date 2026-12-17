@@ -5,6 +5,7 @@ import {
   computeFundMetrics,
   formatINR,
   getMemberBillingForMonth,
+  sortLoansRecentFirst,
   type Loan,
   type Member,
   type PaymentMethod,
@@ -68,15 +69,17 @@ export function DesktopLoansView({
 
   const filteredLoans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return loans
-      .filter((l) => statusFilter === "All" || l.status === statusFilter)
-      .filter(
-        (l) =>
-          !q ||
-          l.memberName.toLowerCase().includes(q) ||
-          l.id.toLowerCase().includes(q) ||
-          l.issueMonth.toLowerCase().includes(q)
-      );
+    return sortLoansRecentFirst(
+      loans
+        .filter((l) => statusFilter === "All" || l.status === statusFilter)
+        .filter(
+          (l) =>
+            !q ||
+            l.memberName.toLowerCase().includes(q) ||
+            l.id.toLowerCase().includes(q) ||
+            l.issueMonth.toLowerCase().includes(q)
+        )
+    );
   }, [loans, statusFilter, searchQuery]);
 
   const activeCount = loans.filter((l) => l.status === "Active").length;

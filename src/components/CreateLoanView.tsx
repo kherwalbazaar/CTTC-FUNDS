@@ -8,6 +8,7 @@ import {
   formatINR,
   getCycleMonth,
   getMemberLoanEligibility,
+  sortLoansRecentFirst,
   type Loan,
   type Member,
   type PaymentMethod,
@@ -105,7 +106,9 @@ export function CreateLoanView({
       ? getCycleMonth(interestStartIdx).short
       : "No interest in this cycle";
 
-  const activeLoans = loans.filter((loan) => loan.status === "Active");
+  const activeLoans = sortLoansRecentFirst(
+    loans.filter((loan) => loan.status === "Active")
+  );
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
