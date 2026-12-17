@@ -2,6 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import {
+  CYCLE_MONTHS,
   computeFundMetrics,
   formatINR,
   getMemberBillingForMonth,
@@ -33,6 +34,7 @@ interface DesktopLoansViewProps {
   onUpdateLoan: (payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }) => void;
@@ -62,7 +64,8 @@ export function DesktopLoansView({
   const [searchQuery, setSearchQuery] = useState("");
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [editPrincipal, setEditPrincipal] = useState("");
-  const [editMethod, setEditMethod] = useState<PaymentMethod>("Bank Transfer");
+  const [editIssueMonthIndex, setEditIssueMonthIndex] = useState<number>(1);
+  const [editMethod, setEditMethod] = useState<PaymentMethod>("UPI");
   const [editNote, setEditNote] = useState("");
   const [editError, setEditError] = useState("");
   const [deletingLoan, setDeletingLoan] = useState<Loan | null>(null);
@@ -110,9 +113,20 @@ export function DesktopLoansView({
       );
       return;
     }
+    if (
+      editingLoan.status === "Settled" &&
+      editingLoan.settledMonthIndex !== undefined &&
+      editIssueMonthIndex > editingLoan.settledMonthIndex
+    ) {
+      setEditError(
+        `Loan issue month cannot be after settlement month (${editingLoan.settledMonth}).`
+      );
+      return;
+    }
     onUpdateLoan({
       loanId: editingLoan.id,
       principal: numericPrincipal,
+      issueMonthIndex: editIssueMonthIndex,
       method: editMethod,
       note: editNote.trim() || "Member loan issued",
     });
@@ -306,7 +320,8 @@ export function DesktopLoansView({
                           requireAdmin(() => {
                             setEditingLoan(l);
                             setEditPrincipal(String(l.principal));
-                            setEditMethod(l.method);
+                            setEditIssueMonthIndex(l.issueMonthIndex);
+                            setEditMethod("UPI");
                             setEditNote(l.note);
                             setEditError("");
                           })
@@ -467,6 +482,25 @@ export function DesktopLoansView({
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Loan Issue Month
+                </label>
+                <select
+                  value={editIssueMonthIndex}
+                  onChange={(e) => {
+                    setEditIssueMonthIndex(Number(e.target.value));
+                    setEditError("");
+                  }}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
+                >
+                  {CYCLE_MONTHS.map((cm) => (
+                    <option key={cm.code} value={cm.index}>
+                      {cm.short}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Disbursement Mode
                 </label>
                 <select
@@ -476,9 +510,7 @@ export function DesktopLoansView({
                   }
                   className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm"
                 >
-                  <option value="Bank Transfer">Bank Transfer</option>
                   <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
                 </select>
               </div>
               <div>

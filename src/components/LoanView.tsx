@@ -33,6 +33,7 @@ interface LoanViewProps {
   onUpdateLoan?: (payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }) => void;

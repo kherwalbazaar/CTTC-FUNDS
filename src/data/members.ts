@@ -98,6 +98,18 @@ export function getCycleMonth(index: number): CycleMonth {
 }
 
 /**
+ * Formats a cycle month label like "Oct 2026" as "Oct 2026" for reports.
+ */
+export function formatReportMonthLabel(shortMonth: string): string {
+  const [mon = "", year = ""] = shortMonth.trim().split(/\s+/);
+  const monthAbbr = mon.slice(0, 3);
+  const formattedMonth = monthAbbr
+    ? monthAbbr.charAt(0).toUpperCase() + monthAbbr.slice(1).toLowerCase()
+    : "";
+  return `${formattedMonth} ${year}`.trim();
+}
+
+/**
  * Returns the highest cycle month index whose pending "Record" action is active.
  * Past/current months remain active; once the 1st–10th collection window passes
  * (day > 10), the immediate next month opens while long-distance months stay locked.

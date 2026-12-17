@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   downloadMembersCSV,
   formatINR,
+  formatReportMonthLabel,
   type Loan,
   type Member,
   type Transaction,
@@ -56,7 +57,7 @@ export function DesktopReportsView({
       sortValue: (p) => p.index,
       render: (p) => (
         <span className="font-semibold text-slate-900">
-          {p.index}. {p.full}
+          {formatReportMonthLabel(p.short)}
         </span>
       ),
     },

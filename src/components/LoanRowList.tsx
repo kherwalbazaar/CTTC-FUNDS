@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import {
+  CYCLE_MONTHS,
   formatINR,
   getMemberBillingForMonth,
   type Loan,
@@ -30,6 +31,7 @@ interface LoanRowListProps {
   onUpdateLoan?: (payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }) => void;
@@ -54,7 +56,8 @@ export function LoanRowList({
   const { isAdmin, requireAdmin } = usePermissions();
   const [editingLoan, setEditingLoan] = useState<Loan | null>(null);
   const [editPrincipal, setEditPrincipal] = useState("");
-  const [editMethod, setEditMethod] = useState<PaymentMethod>("Bank Transfer");
+  const [editIssueMonthIndex, setEditIssueMonthIndex] = useState<number>(1);
+  const [editMethod, setEditMethod] = useState<PaymentMethod>("UPI");
   const [editNote, setEditNote] = useState("");
   const [editError, setEditError] = useState("");
   const [deletingLoan, setDeletingLoan] = useState<Loan | null>(null);
@@ -63,7 +66,8 @@ export function LoanRowList({
     requireAdmin(() => {
       setEditingLoan(loan);
       setEditPrincipal(String(loan.principal));
-      setEditMethod(loan.method);
+      setEditIssueMonthIndex(loan.issueMonthIndex);
+      setEditMethod("UPI");
       setEditNote(loan.note);
       setEditError("");
     });
@@ -87,10 +91,21 @@ export function LoanRowList({
       );
       return;
     }
+    if (
+      editingLoan.status === "Settled" &&
+      editingLoan.settledMonthIndex !== undefined &&
+      editIssueMonthIndex > editingLoan.settledMonthIndex
+    ) {
+      setEditError(
+        `Loan issue month cannot be after settlement month (${editingLoan.settledMonth}).`
+      );
+      return;
+    }
 
     onUpdateLoan({
       loanId: editingLoan.id,
       principal: numericPrincipal,
+      issueMonthIndex: editIssueMonthIndex,
       method: editMethod,
       note: editNote.trim() || "Member loan issued",
     });
@@ -296,6 +311,29 @@ export function LoanRowList({
               </div>
               <div>
                 <label
+                  htmlFor="edit-loan-month"
+                  className="block text-xs font-bold text-[#0c3582] mb-1"
+                >
+                  Loan Issue Month
+                </label>
+                <select
+                  id="edit-loan-month"
+                  value={editIssueMonthIndex}
+                  onChange={(e) => {
+                    setEditIssueMonthIndex(Number(e.target.value));
+                    setEditError("");
+                  }}
+                  className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
+                >
+                  {CYCLE_MONTHS.map((cm) => (
+                    <option key={cm.code} value={cm.index}>
+                      {cm.short}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label
                   htmlFor="edit-loan-method"
                   className="block text-xs font-bold text-[#0c3582] mb-1"
                 >
@@ -307,9 +345,7 @@ export function LoanRowList({
                   onChange={(e) => setEditMethod(e.target.value as PaymentMethod)}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
                 >
-                  <option value="Bank Transfer">Bank Transfer</option>
                   <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
                 </select>
               </div>
               <div>

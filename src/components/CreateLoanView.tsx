@@ -46,6 +46,7 @@ interface CreateLoanViewProps {
   onUpdateLoan?: (payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }) => void;
@@ -77,7 +78,7 @@ export function CreateLoanView({
       ? "20000"
       : String(Math.max(0, Math.min(10000, metrics.availableCashBalance)))
   );
-  const [method, setMethod] = useState<PaymentMethod>("Bank Transfer");
+  const [method, setMethod] = useState<PaymentMethod>("UPI");
   const [note, setNote] = useState<string>("Member loan issued");
   const [formError, setFormError] = useState<string>("");
   const [feedbackBanner, setFeedbackBanner] = useState<string | null>(null);
@@ -385,9 +386,7 @@ export function CreateLoanView({
                   onChange={(e) => setMethod(e.target.value as PaymentMethod)}
                   className="w-full rounded-xl border border-blue-200 bg-[#f8fbff] px-3 py-2.5 text-sm font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-400"
                 >
-                  <option value="Bank Transfer">Bank Transfer</option>
                   <option value="UPI">UPI</option>
-                  <option value="Cash">Cash</option>
                 </select>
               </div>
             </div>

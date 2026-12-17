@@ -207,7 +207,7 @@ export function createSeedState() {
           monthIndex: cm.index,
           month: cm.short,
           date: `12 ${cm.short}`,
-          method: "Bank Transfer",
+          method: "UPI",
           shareAmount: 0,
           interestAmount: 0,
           principalAmount: row.loanTaken,

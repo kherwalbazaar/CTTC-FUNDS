@@ -663,7 +663,7 @@ export function createLoanMutation(
     interestStartMonthIndex: interestStartIdx,
     interestStartMonth: interestStartCm?.short ?? "After cycle",
     monthlyInterest,
-    method: payload.method,
+    method: "UPI",
     note: payload.note,
     status,
     monthsInterestPaid: 0,
@@ -695,7 +695,7 @@ export function createLoanMutation(
     principalAmount: payload.principal,
     amount: payload.principal,
     date: payload.issueDate,
-    method: payload.method,
+    method: "UPI",
     status: "Disbursed",
     note: `Loan ${loanId} issued (${payload.note})`,
   };
@@ -739,7 +739,7 @@ export function approveLoanMutation(
     principalAmount: loan.principal,
     amount: loan.principal,
     date: loan.issueDate,
-    method: loan.method,
+    method: "UPI",
     status: "Disbursed",
     note: `Loan ${loan.id} issued (${loan.note})`,
   };
@@ -747,7 +747,7 @@ export function approveLoanMutation(
     {
       members: state.members,
       loans: state.loans.map((l) =>
-        l.id === loanId ? { ...l, status: "Active" as const } : l
+        l.id === loanId ? { ...l, status: "Active" as const, method: "UPI" } : l
       ),
       transactions: [loanTx, ...state.transactions],
     },
@@ -777,12 +777,35 @@ export function updateLoanMutation(
   payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }
 ): FundStateSnapshot {
   const targetLoan = state.loans.find((l) => l.id === payload.loanId);
   const monthlyInterest = computeMonthlyInterest(payload.principal);
+  const nextIssueMonthIndex =
+    payload.issueMonthIndex !== undefined &&
+    payload.issueMonthIndex >= 1 &&
+    payload.issueMonthIndex <= CYCLE_MONTHS.length
+      ? payload.issueMonthIndex
+      : targetLoan?.issueMonthIndex;
+  const monthChanged =
+    targetLoan !== undefined &&
+    nextIssueMonthIndex !== undefined &&
+    nextIssueMonthIndex !== targetLoan.issueMonthIndex;
+  const issueCm =
+    nextIssueMonthIndex !== undefined
+      ? getCycleMonth(nextIssueMonthIndex)
+      : null;
+  const nextInterestStartIdx =
+    nextIssueMonthIndex !== undefined ? nextIssueMonthIndex + 1 : undefined;
+  const interestStartCm =
+    nextInterestStartIdx !== undefined &&
+    nextInterestStartIdx <= CYCLE_MONTHS.length
+      ? getCycleMonth(nextInterestStartIdx)
+      : null;
+
   const nextState: FundStateSnapshot = {
     members: state.members,
     loans: state.loans.map((l) =>
@@ -791,7 +814,17 @@ export function updateLoanMutation(
             ...l,
             principal: payload.principal,
             monthlyInterest,
-            method: payload.method,
+            ...(monthChanged && issueCm && nextInterestStartIdx !== undefined
+              ? {
+                  issueMonthIndex: nextIssueMonthIndex,
+                  issueMonth: issueCm.short,
+                  issueDate: `12 ${issueCm.short}`,
+                  interestStartMonthIndex: nextInterestStartIdx,
+                  interestStartMonth:
+                    interestStartCm?.short ?? "After cycle",
+                }
+              : {}),
+            method: "UPI",
             note: payload.note,
           }
         : l
@@ -800,9 +833,16 @@ export function updateLoanMutation(
       t.kind === "loan_issue" && t.note.startsWith(`Loan ${payload.loanId} `)
         ? {
             ...t,
+            ...(monthChanged && issueCm && nextIssueMonthIndex !== undefined
+              ? {
+                  monthIndex: nextIssueMonthIndex,
+                  month: issueCm.short,
+                  date: `12 ${issueCm.short}`,
+                }
+              : {}),
             principalAmount: payload.principal,
             amount: payload.principal,
-            method: payload.method,
+            method: "UPI",
             note: `Loan ${payload.loanId} issued (${payload.note})`,
           }
         : t

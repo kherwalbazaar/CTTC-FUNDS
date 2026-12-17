@@ -122,6 +122,7 @@ interface AdminWorkspaceContextValue {
   handleUpdateLoan: (payload: {
     loanId: string;
     principal: number;
+    issueMonthIndex?: number;
     method: PaymentMethod;
     note: string;
   }) => void;

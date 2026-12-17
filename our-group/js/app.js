@@ -29,7 +29,7 @@ const state = {
   loanFormMemberId: 1,
   loanFormMonthIndex: 3,
   loanFormAmount: "",
-  loanFormMethod: "Bank Transfer",
+  loanFormMethod: "UPI",
   loanFormNote: "",
   modalMonthIndex: null,
   toast: null,
@@ -812,9 +812,7 @@ function renderLoanManagement(summary) {
                 id="loan-method-select"
                 class="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:border-emerald-500 focus:outline-none"
               >
-                <option value="Bank Transfer" ${state.loanFormMethod === "Bank Transfer" ? "selected" : ""}>Bank Transfer</option>
-                <option value="UPI" ${state.loanFormMethod === "UPI" ? "selected" : ""}>UPI</option>
-                <option value="Cash" ${state.loanFormMethod === "Cash" ? "selected" : ""}>Cash</option>
+                <option value="UPI" selected>UPI</option>
               </select>
             </div>
             <div>
@@ -1379,7 +1377,7 @@ function attachViewListeners(summary) {
         monthIndex: cm.index,
         month: cm.short,
         date: `12 ${cm.short}`,
-        method: state.loanFormMethod || "Bank Transfer",
+        method: "UPI",
         shareAmount: 0,
         interestAmount: 0,
         principalAmount: amount,

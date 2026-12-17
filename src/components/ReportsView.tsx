@@ -4,6 +4,7 @@ import {
   CYCLE_MONTHS,
   downloadMembersCSV,
   formatINR,
+  formatReportMonthLabel,
   type Loan,
   type Member,
   type Transaction,
@@ -51,12 +52,12 @@ export function ReportsView({
             </button>
           </div>
 
-          <div className="bg-[#f3f8ff] border-b border-blue-100 grid grid-cols-[1fr_82px_74px_86px_74px] sm:grid-cols-[1fr_120px_110px_120px_100px] px-3 sm:px-4 py-2 text-[11px] font-bold text-[#0a2c7a]">
-            <div>Month</div>
-            <div className="text-right">Shares</div>
-            <div className="text-right">Interest</div>
-            <div className="text-right">Total</div>
-            <div className="text-center">Status</div>
+          <div className="bg-[#f3f8ff] border-b border-blue-100 grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2 text-[11px] font-bold text-[#0a2c7a]">
+            <div className="min-w-0 text-left truncate">Month</div>
+            <div className="min-w-0 text-right truncate">Shares</div>
+            <div className="min-w-0 text-right truncate">Interest</div>
+            <div className="min-w-0 text-right truncate">Total</div>
+            <div className="min-w-0 text-center truncate">Status</div>
           </div>
 
           <div className="divide-y divide-slate-200/90">
@@ -70,30 +71,32 @@ export function ReportsView({
               return (
                 <div
                   key={cm.code}
-                  className={`grid grid-cols-[1fr_82px_74px_86px_74px] sm:grid-cols-[1fr_120px_110px_120px_100px] items-center px-3 sm:px-4 py-2 text-[11px] sm:text-xs ${
+                  className={`grid grid-cols-5 gap-1.5 sm:gap-2 items-center px-2.5 sm:px-4 py-2 text-[11px] sm:text-xs ${
                     cm.index === activeMonthIndex
                       ? "bg-blue-50/90"
                       : "odd:bg-white even:bg-[#f8fbff]"
                   }`}
                 >
-                  <div className="font-bold text-[#0a2c7a] truncate">
-                    {cm.index}. {cm.full}
+                  <div className="min-w-0 font-bold text-[#0a2c7a] text-left">
+                    <span className="truncate block sm:inline">
+                      {formatReportMonthLabel(cm.short)}
+                    </span>
                     {cm.index === 12 && (
-                      <span className="ml-1.5 text-[10px] font-semibold text-red-600">
+                      <span className="block sm:inline sm:ml-1.5 text-[9.5px] sm:text-[10px] font-semibold text-red-600 truncate">
                         (Final Clearance)
                       </span>
                     )}
                   </div>
-                  <div className="text-right font-bold text-slate-800 tabular-nums">
+                  <div className="min-w-0 text-right font-bold text-slate-800 tabular-nums truncate">
                     {formatINR(shares)}
                   </div>
-                  <div className="text-right font-bold text-amber-700 tabular-nums">
+                  <div className="min-w-0 text-right font-bold text-amber-700 tabular-nums truncate">
                     {formatINR(interest)}
                   </div>
-                  <div className="text-right font-black text-[#127a2a] tabular-nums">
+                  <div className="min-w-0 text-right font-black text-[#127a2a] tabular-nums truncate">
                     {formatINR(total)}
                   </div>
-                  <div className="flex justify-center">
+                  <div className="min-w-0 flex justify-center">
                     <span
                       className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                         isPaid
