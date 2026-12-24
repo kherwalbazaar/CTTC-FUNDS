@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -19,18 +20,36 @@ interface BeforeInstallPromptEvent extends Event {
 
 const INSTALLED_STORAGE_KEY = "cttc_pwa_installed";
 const SESSION_DISMISSED_KEY = "cttc_pwa_prompt_dismissed_session";
+const DESKTOP_MEDIA_QUERY = "(min-width: 768px)";
+
+const STANDALONE_DISPLAY_MODES = [
+  "(display-mode: standalone)",
+  "(display-mode: minimal-ui)",
+  "(display-mode: fullscreen)",
+  "(display-mode: window-controls-overlay)",
+] as const;
 
 function isStandaloneMode(): boolean {
   if (typeof window === "undefined") return false;
   const mediaStandalone =
     typeof window.matchMedia === "function" &&
-    window.matchMedia("(display-mode: standalone)").matches;
+    STANDALONE_DISPLAY_MODES.some(
+      (query) => window.matchMedia(query).matches
+    );
   const iosStandalone =
     "standalone" in window.navigator &&
     Boolean(
       (window.navigator as Navigator & { standalone?: boolean }).standalone
     );
-  return mediaStandalone || iosStandalone;
+  const androidTwaReferrer =
+    typeof document !== "undefined" &&
+    document.referrer.startsWith("android-app://");
+  return mediaStandalone || iosStandalone || androidTwaReferrer;
+}
+
+function supportsNativeInstallPrompt(): boolean {
+  if (typeof window === "undefined") return false;
+  return "onbeforeinstallprompt" in window;
 }
 
 function detectPlatform(): "ios" | "android" | "desktop" {
@@ -39,6 +58,14 @@ function detectPlatform(): "ios" | "android" | "desktop" {
   if (/iphone|ipad|ipod/.test(ua)) return "ios";
   if (/android/.test(ua)) return "android";
   return "desktop";
+}
+
+function isMobileScreenOrDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  const isDesktopViewport =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia(DESKTOP_MEDIA_QUERY).matches;
+  return !isDesktopViewport || detectPlatform() !== "desktop";
 }
 
 interface PwaInstallContextValue {
@@ -77,7 +104,9 @@ function PwaInstallModal({
   const pathname = usePathname();
   const isAdminRoute = pathname?.startsWith("/admin");
 
-  if (!isOpen || !canShowInstallOption || isAdminRoute) return null;
+  if (!isOpen || !canShowInstallOption || isAdminRoute || isStandaloneMode()) {
+    return null;
+  }
 
   const platform = detectPlatform();
 
@@ -199,11 +228,15 @@ function PwaInstallModal({
 export function PwaInstallProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
+  const [isMobileEligible, setIsMobileEligible] = useState(false);
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [showManualSteps, setShowManualSteps] = useState(false);
   const [installing, setInstalling] = useState(false);
+  const installedRef = useRef(false);
+  const dismissedSessionRef = useRef(false);
+  const relatedInstalledRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -211,6 +244,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     let autoTimer: number | undefined;
 
     const standalone = isStandaloneMode();
+    const mobileEligible = isMobileScreenOrDevice();
     let storedInstalled = false;
     let dismissedThisSession = false;
 
@@ -227,30 +261,92 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     }
 
     const initialInstalled = standalone || storedInstalled;
+    installedRef.current = initialInstalled;
+    dismissedSessionRef.current = dismissedThisSession;
 
     Promise.resolve().then(() => {
       if (!active) return;
       setIsInstalled(initialInstalled);
+      setIsMobileEligible(mobileEligible);
       setReady(true);
     });
 
+    const navWithRelatedApps = navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<Array<unknown>>;
+    };
+    if (typeof navWithRelatedApps.getInstalledRelatedApps === "function") {
+      void navWithRelatedApps
+        .getInstalledRelatedApps()
+        .then((apps) => {
+          if (!active || !Array.isArray(apps) || apps.length === 0) return;
+          relatedInstalledRef.current = true;
+          installedRef.current = true;
+          setIsInstalled(true);
+          setIsOpen(false);
+          setShowManualSteps(false);
+          try {
+            window.localStorage.setItem(INSTALLED_STORAGE_KEY, "1");
+          } catch {
+            // ignore storage errors
+          }
+        })
+        .catch(() => {
+          // ignore unsupported / permission errors
+        });
+    }
+
+    const mql =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia(DESKTOP_MEDIA_QUERY)
+        : null;
+
+    const displayModeMqls =
+      typeof window.matchMedia === "function"
+        ? STANDALONE_DISPLAY_MODES.map((query) => window.matchMedia(query))
+        : [];
+
+    const handleMediaChange = () => {
+      if (!active) return;
+      const eligible = isMobileScreenOrDevice();
+      setIsMobileEligible(eligible);
+      if (!eligible) {
+        setIsOpen(false);
+        setShowManualSteps(false);
+      }
+    };
+
+    const handleDisplayModeChange = () => {
+      if (!active || !isStandaloneMode()) return;
+      installedRef.current = true;
+      setIsInstalled(true);
+      setIsOpen(false);
+      setShowManualSteps(false);
+      try {
+        window.localStorage.setItem(INSTALLED_STORAGE_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
+    };
+
     const handleBeforeInstallPrompt = (event: Event) => {
       event.preventDefault();
-      if (!active || isStandaloneMode()) return;
+      if (!active || isStandaloneMode() || relatedInstalledRef.current) return;
       try {
         window.localStorage.removeItem(INSTALLED_STORAGE_KEY);
       } catch {
         // ignore storage errors
       }
+      installedRef.current = false;
       setIsInstalled(false);
       setDeferredPrompt(event as BeforeInstallPromptEvent);
-      if (!dismissedThisSession) {
+      if (!dismissedSessionRef.current && isMobileScreenOrDevice()) {
         setIsOpen(true);
       }
     };
 
     const handleAppInstalled = () => {
       if (!active) return;
+      installedRef.current = true;
       setDeferredPrompt(null);
       setIsOpen(false);
       setShowManualSteps(false);
@@ -262,12 +358,27 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    mql?.addEventListener("change", handleMediaChange);
+    for (const dmMql of displayModeMqls) {
+      dmMql.addEventListener("change", handleDisplayModeChange);
+    }
     window.addEventListener("beforeinstallprompt", handleBeforeInstallPrompt);
     window.addEventListener("appinstalled", handleAppInstalled);
 
-    if (!initialInstalled && !dismissedThisSession) {
+    if (
+      !initialInstalled &&
+      !dismissedThisSession &&
+      mobileEligible &&
+      !supportsNativeInstallPrompt()
+    ) {
       autoTimer = window.setTimeout(() => {
-        if (active && !isStandaloneMode()) {
+        if (
+          active &&
+          !installedRef.current &&
+          !dismissedSessionRef.current &&
+          !isStandaloneMode() &&
+          isMobileScreenOrDevice()
+        ) {
           setIsOpen(true);
         }
       }, 1500);
@@ -278,6 +389,10 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
       if (autoTimer !== undefined) {
         window.clearTimeout(autoTimer);
       }
+      mql?.removeEventListener("change", handleMediaChange);
+      for (const dmMql of displayModeMqls) {
+        dmMql.removeEventListener("change", handleDisplayModeChange);
+      }
       window.removeEventListener(
         "beforeinstallprompt",
         handleBeforeInstallPrompt
@@ -287,7 +402,14 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const openInstallPopup = useCallback(() => {
-    if (isInstalled || isStandaloneMode()) return;
+    if (
+      isInstalled ||
+      installedRef.current ||
+      isStandaloneMode() ||
+      !isMobileScreenOrDevice()
+    ) {
+      return;
+    }
     setShowManualSteps(false);
     setIsOpen(true);
   }, [isInstalled]);
@@ -302,6 +424,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
         void promptEvent.userChoice
           .then((choice) => {
             if (choice.outcome === "accepted") {
+              installedRef.current = true;
               setIsOpen(false);
               setIsInstalled(true);
               try {
@@ -327,6 +450,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
   }, [deferredPrompt]);
 
   const handleContinueInBrowser = useCallback(() => {
+    dismissedSessionRef.current = true;
     setIsOpen(false);
     setShowManualSteps(false);
     try {
@@ -336,7 +460,7 @@ export function PwaInstallProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const canShowInstallOption = ready && !isInstalled;
+  const canShowInstallOption = ready && !isInstalled && isMobileEligible;
 
   return (
     <PwaInstallContext.Provider
